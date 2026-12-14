@@ -34,7 +34,10 @@ function fakeMedia(files: string[], failing: string[] = [], images: Record<strin
       media.images[name] ??= 'x';
       return media.images[name] === 'x';
     },
-    removeLoose: async (name) => void (media.loose = media.loose.filter((f) => f !== name)),
+    removeLoose: async (name) => {
+      fail(`rm:${name}`);
+      media.loose = media.loose.filter((f) => f !== name);
+    },
     insertInBoard: async (board, text, plan) => {
       fail(board.slug);
       const offsets = plan(boards!.texts[board.slug]);
@@ -156,6 +159,16 @@ suite('migrateLooseImages', () => {
       assert.deepStrictEqual(media.loose, ['a.png']);
       assert.ok('a.png' in media.images);
     }
+  });
+
+  test('an original still linked outside images/, or that fails to go, is kept', async () => {
+    const boards = fakeBoards({ one: '![a](media/a.png) ![b](../media/b.png) ![c](media/c.png)' });
+    const media = fakeMedia(['a.png', 'b.png', 'c.png'], ['rm:c.png'], {}, boards);
+    const result = await migrateLooseImages(media, boards);
+    assert.strictEqual(boards.texts.one, '![a](media/images/a.png) ![b](../media/b.png) ![c](media/images/c.png)');
+    assert.deepStrictEqual([result.moved, result.kept], [['a.png', 'b.png', 'c.png'], ['b.png', 'c.png']]);
+    assert.deepStrictEqual(result.failed.map((f) => f.name), ['c.png']);
+    assert.deepStrictEqual(media.loose, ['b.png', 'c.png']);
   });
 
   test('a loose image with a different twin is not offered again', async () => {

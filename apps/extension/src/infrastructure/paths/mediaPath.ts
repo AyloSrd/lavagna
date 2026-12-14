@@ -103,25 +103,34 @@ export async function imageTwin(name: string, workspaceRoot: string): Promise<{ 
  * call created it and the copy then failed or does not read back identical.
  * True when `images/<name>` holds the same bytes; false when it holds others.
  */
-export async function copyIntoImages(name: string, workspaceRoot: string): Promise<boolean> {
+export async function copyIntoImages(
+  name: string,
+  workspaceRoot: string,
+  write = (handle: fs.FileHandle, bytes: Buffer) => handle.writeFile(bytes), // a seam for the tests
+): Promise<boolean> {
   const { source, target, twin } = await imageTwin(name, workspaceRoot);
   if (twin !== 'absent') {
     return twin === 'identical';
   }
-  await fs.mkdir(path.dirname(target)).catch((error) => {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
-      throw error;
-    }
-  });
+  const dir = path.dirname(target);
+  const madeDir = await fs.mkdir(dir).then(
+    () => true,
+    (error) => {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+        throw error;
+      }
+      return false;
+    },
+  );
   if (!(await realFolder(workspaceRoot, 'images'))) {
-    throw new ContainmentError(`${path.dirname(target)} is not a folder`);
+    throw new ContainmentError(`${dir} is not a folder`);
   }
   let created = false;
   try {
     const handle = await fs.open(target, 'wx');
     created = true;
     try {
-      await handle.writeFile(await fs.readFile(source));
+      await write(handle, await fs.readFile(source));
     } finally {
       await handle.close();
     }
@@ -130,10 +139,14 @@ export async function copyIntoImages(name: string, workspaceRoot: string): Promi
     }
     return true;
   } catch (error) {
+    if (!created && (error as NodeJS.ErrnoException).code === 'EEXIST') {
+      return (await imageTwin(name, workspaceRoot)).twin === 'identical';
+    }
     if (created) {
       await fs.unlink(target).catch(() => undefined);
-    } else if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-      return (await imageTwin(name, workspaceRoot)).twin === 'identical';
+    }
+    if (madeDir) {
+      await fs.rmdir(dir).catch(() => undefined); // only if still empty
     }
     throw error;
   }

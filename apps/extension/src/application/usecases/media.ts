@@ -1,4 +1,4 @@
-import { IMAGES_DIR, mediaLinkInsertions } from '../../domain/media/mediaLinks';
+import { IMAGES_DIR, mediaLinkInsertions, mentionedOutsideImages } from '../../domain/media/mediaLinks';
 import { findUnusedMedia, isCleanableMediaName } from '../../domain/media/unusedMedia';
 import { BoardRepositoryPort } from '../ports/BoardRepositoryPort';
 import { MediaPort } from '../ports/MediaPort';
@@ -117,7 +117,20 @@ export async function migrateLooseImages(media: MediaPort, boards: BoardReposito
     r.kept = [...r.moved];
     return r;
   }
+  // Read the boards again: a name still linked outside `images/` keeps its original.
+  let texts: string[];
+  try {
+    texts = await Promise.all(all.map((board) => boards.readText(board)));
+  } catch {
+    r.kept = [...r.moved];
+    return r;
+  }
+  const linked = new Set(texts.flatMap((text) => mentionedOutsideImages(text, r.moved)));
   for (const name of r.moved) {
+    if (linked.has(name)) {
+      r.kept.push(name);
+      continue;
+    }
     try {
       await media.removeLoose(name);
     } catch (error) {

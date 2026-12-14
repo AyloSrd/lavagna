@@ -131,7 +131,7 @@ export async function offerImageMigration(media: MediaPort, boards: BoardReposit
     r.skipped.length > 0 && `skipped ${r.skipped.join(', ')}: images/ holds a different file`,
     r.failed.length + r.boardsFailed.length > 0 && `${r.failed.length + r.boardsFailed.length} failed (see the Lavagna output)`,
     r.boardsUnsaved.length > 0 && `save ${r.boardsUnsaved.join(', ')}`,
-    r.kept.length > 0 && `kept the originals of ${r.kept.join(', ')} until every board is saved`,
+    r.kept.length > 0 && `kept the originals of ${r.kept.join(', ')} in .lavagna/media while a board is unsaved or still links them there`,
   ].filter(Boolean).join('; ');
   const warn = r.skipped.length + r.failed.length + r.boardsFailed.length + r.kept.length > 0;
   (warn ? vscode.window.showWarningMessage : vscode.window.showInformationMessage)(`Lavagna: ${summary}.`);

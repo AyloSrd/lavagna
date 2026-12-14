@@ -118,7 +118,20 @@ suite('images/', () => {
     assert.ok(fs.existsSync(loose('other.png')));
   });
 
-  test('a failed copy leaves no target and the original in place', async () => {
+  test('a copy that fails or reads back wrong after creating the target removes it, and images/ if it made it', async () => {
+    mediaFile('a.png');
+    const faults = [
+      async (h: fs.promises.FileHandle) => { await h.writeFile('x'); throw new Error('disk full'); },
+      (h: fs.promises.FileHandle) => h.writeFile('y').then(() => undefined),
+    ];
+    for (const fault of faults) {
+      await assert.rejects(copyIntoImages('a.png', ws, fault));
+      assert.ok(!fs.existsSync(images()));
+      assert.ok(fs.existsSync(loose('a.png')));
+    }
+  });
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a copy refused by the folder leaves no target and the original in place', async () => {
     mediaFile('a.png');
     fs.mkdirSync(images());
     fs.chmodSync(images(), 0o555);

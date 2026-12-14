@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { suite, test } from 'vitest';
-import { rewriteMediaLinks } from '../../domain/media/mediaLinks';
+import { mentionedOutsideImages, rewriteMediaLinks } from '../../domain/media/mediaLinks';
 
 suite('rewriteMediaLinks', () => {
   const moved = ['a.png', 'my shot.png', 'my_pic.png', 'x(1).png', 'été.png'];
@@ -51,5 +51,13 @@ suite('rewriteMediaLinks', () => {
     const text = '![a](media/a.png) <img src="media/my%20shot.png">';
     const once = rewriteMediaLinks(text, moved);
     assert.strictEqual(rewriteMediaLinks(once, moved), once);
+  });
+});
+
+suite('mentionedOutsideImages', () => {
+  test('a name right after images/ does not count; any other whole-word mention does', () => {
+    const names = ['a.png', 'b.png', 'c.png', 'd.png'];
+    const text = '![a](media/images/a.png) ![b](../media/b.png) see c.png ![d](media/images/dd.png)';
+    assert.deepStrictEqual(mentionedOutsideImages(text, names), ['b.png', 'c.png']);
   });
 });

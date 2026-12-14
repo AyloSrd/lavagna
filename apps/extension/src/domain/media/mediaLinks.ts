@@ -50,6 +50,20 @@ export function mediaLinkInsertions(text: string, names: readonly string[]): num
   return [...text.matchAll(link)].map((match) => (match.index ?? 0) + match[1].length);
 }
 
+/** Characters that can't be part of a file name in a link (as in unusedMedia). */
+const EDGE = `[\\s/\\\\()[\\]<>"'\`|?#=,;]`;
+
+/**
+ * The `names` that `text` still mentions other than right after `images/` —
+ * as a whole word, in any spelling. Before a loose original goes, this catches
+ * a link the rewrite did not reach (`../media/x.png`, prose).
+ */
+export function mentionedOutsideImages(text: string, names: readonly string[]): string[] {
+  return names.filter((name) =>
+    new RegExp(`(?<=^|${EDGE})(?<!images/)(?:${namePattern(name)})(?=$|${EDGE})`, 'iu').test(text),
+  );
+}
+
 /** `text` with every link to one of `names` pointed into `media/images/`. */
 export function rewriteMediaLinks(text: string, names: readonly string[]): string {
   let out = '';
