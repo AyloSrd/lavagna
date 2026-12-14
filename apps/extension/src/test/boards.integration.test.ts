@@ -5,7 +5,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { VsCodeBoardRepository } from '../infrastructure/boards/VsCodeBoardRepository';
 import { createBoard } from '../application/usecases/boards';
-import { findUnusedMediaFiles } from '../application/usecases/media';
+import { findUnusedMediaFiles, migrateLooseImages } from '../application/usecases/media';
 import { VsCodeMediaRepository } from '../infrastructure/media/VsCodeMediaRepository';
 import { BoardsTreeProvider } from '../presentation/providers/BoardsTreeProvider';
 
@@ -108,5 +108,45 @@ suite('VsCodeBoardRepository.listAll (integration)', () => {
     fs.writeFileSync(path.join(tmp, 'elsewhere.md'), '![a](media/a.png)');
     fs.symlinkSync(path.join(tmp, 'elsewhere.md'), path.join(tmp, '.lavagna', 'linked.lavagna.md'));
     await assert.rejects(new VsCodeBoardRepository(vscode.Uri.file(tmp)).listAll(), /symbolic link/);
+  });
+});
+
+suite('Move loose images into media/images (integration)', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lavagna-migrate-'));
+  const root = vscode.Uri.file(tmpRoot);
+  const mediaDir = path.join(tmpRoot, '.lavagna', 'media');
+  const board = (name: string) => path.join(tmpRoot, '.lavagna', `${name}.lavagna.md`);
+
+  test('new images are saved in media/images', async () => {
+    const saved = await new VsCodeMediaRepository(root).save(new Uint8Array([1, 2, 3]), 'png');
+    assert.match(saved, /^\.lavagna\/media\/images\/[0-9a-f]{16}\.png$/);
+    assert.ok(fs.existsSync(path.join(tmpRoot, ...saved.split('/'))));
+  });
+
+  test('moves the loose images and relinks saved and open boards', async () => {
+    fs.writeFileSync(path.join(mediaDir, 'a.png'), 'a');
+    fs.writeFileSync(path.join(mediaDir, 'b.png'), 'loose b');
+    fs.writeFileSync(path.join(mediaDir, 'images', 'b.png'), 'images b');
+    fs.writeFileSync(board('closed'), '![canvas](media/a.png)\n![canvas](media/b.png)\n');
+    fs.writeFileSync(board('open'), '# Open\n');
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(board('open')));
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(doc.uri, new vscode.Position(1, 0), '<img src="media/a.png">\n');
+    assert.ok(await vscode.workspace.applyEdit(edit));
+
+    const media = new VsCodeMediaRepository(root);
+    const result = await migrateLooseImages(media, new VsCodeBoardRepository(root));
+    assert.deepStrictEqual(result.moved, ['a.png']);
+    assert.deepStrictEqual(result.skipped, ['b.png']);
+    assert.deepStrictEqual(result.boardsUpdated.sort(), ['Closed', 'Open']);
+    assert.deepStrictEqual(result.boardsUnsaved, ['Open']);
+    assert.strictEqual(fs.readFileSync(board('closed'), 'utf8'), '![canvas](media/images/a.png)\n![canvas](media/b.png)\n');
+    assert.strictEqual(doc.getText(), '# Open\n<img src="media/images/a.png">\n');
+    assert.ok(doc.isDirty, 'a board with unsaved edits is left for the user to save');
+    assert.strictEqual(fs.readFileSync(path.join(mediaDir, 'images', 'b.png'), 'utf8'), 'images b');
+    assert.deepStrictEqual(await media.listFiles(), ['b.png']);
+
+    const again = await migrateLooseImages(media, new VsCodeBoardRepository(root));
+    assert.deepStrictEqual([again.moved, again.boardsUpdated], [[], []]);
   });
 });

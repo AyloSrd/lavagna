@@ -1,7 +1,9 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import { IMAGES_DIR } from '../../domain/media/mediaLinks';
 import { isCleanableMediaName } from '../../domain/media/unusedMedia';
 import { assertRealPathInside, ContainmentError } from './realPath';
+import { inspectWriteTarget } from './writeTarget';
 
 // The one place that decides whether a file may be moved to the trash by
 // "Clean unused media". Node only — no `vscode` import — so the unit tests run
@@ -14,14 +16,52 @@ import { assertRealPathInside, ContainmentError } from './realPath';
 
 export const MEDIA_DIR = ['.lavagna', 'media'];
 
+/** Where new images go: `.lavagna/media/images/`. */
+export const IMAGES_PATH = [...MEDIA_DIR, IMAGES_DIR];
+
+/**
+ * Which folder an image is in: directly in `.lavagna/media/` (where images
+ * were saved before `images/` existed), or in `.lavagna/media/images/`.
+ */
+export type MediaFolder = 'loose' | 'images';
+
+const segmentsOf = (folder: MediaFolder): string[] => (folder === 'images' ? IMAGES_PATH : MEDIA_DIR);
+
 /**
  * The absolute path of `.lavagna/media/` under `workspaceRoot`, or null when it
  * does not exist. Throws a ContainmentError when it — or `.lavagna` — is a
  * symbolic link or not a real folder.
  */
-export async function realMediaDir(workspaceRoot: string): Promise<string | null> {
+export function realMediaDir(workspaceRoot: string): Promise<string | null> {
+  return realFolder(workspaceRoot, 'loose');
+}
+
+/**
+ * Like realMediaDir, for `.lavagna/media/images/`. With `create`, a missing
+ * `images/` is made (inside a real `.lavagna/media/` only) and its path
+ * returned; the check runs again on what is there afterwards.
+ */
+export async function realImagesDir(workspaceRoot: string, options: { create?: boolean } = {}): Promise<string | null> {
+  const dir = await realFolder(workspaceRoot, 'images');
+  if (dir || !options.create) {
+    return dir;
+  }
+  if (!(await realMediaDir(workspaceRoot))) {
+    return null;
+  }
+  try {
+    await fs.mkdir(path.join(path.resolve(workspaceRoot), ...IMAGES_PATH));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+      throw error;
+    }
+  }
+  return realFolder(workspaceRoot, 'images');
+}
+
+async function realFolder(workspaceRoot: string, folder: MediaFolder): Promise<string | null> {
   const root = path.resolve(workspaceRoot);
-  const dir = path.join(root, ...MEDIA_DIR);
+  const dir = path.join(root, ...segmentsOf(folder));
   await assertRealPathInside(dir, root, { allowSymlinks: false });
   let stat;
   try {
@@ -40,17 +80,19 @@ export async function realMediaDir(workspaceRoot: string): Promise<string | null
 }
 
 /**
- * Throws a ContainmentError unless `name` is an image the cleanup may remove: a
- * single file name (no separators, not a dotfile), a regular file — not a link
- * — directly inside a real `.lavagna/media/`. Resolves with its absolute path.
+ * Throws a ContainmentError unless `name` is an image the cleanup may remove or
+ * the migration may move: a single file name (no separators, not a dotfile), a
+ * regular file — not a link — directly inside a real `.lavagna/media/` (or its
+ * real `images/`, for `folder` 'images'). Resolves with its absolute path.
  */
-export async function assertMediaFile(name: unknown, workspaceRoot: string): Promise<string> {
+export async function assertMediaFile(name: unknown, workspaceRoot: string, folder: MediaFolder = 'loose'): Promise<string> {
+  const label = segmentsOf(folder).join('/');
   if (typeof name !== 'string' || !isCleanableMediaName(name) || name === '..') {
-    throw new ContainmentError(`${String(name)} is not an image name in .lavagna/media`);
+    throw new ContainmentError(`${String(name)} is not an image name in ${label}`);
   }
-  const dir = await realMediaDir(workspaceRoot);
+  const dir = await realFolder(workspaceRoot, folder);
   if (!dir) {
-    throw new ContainmentError('.lavagna/media does not exist');
+    throw new ContainmentError(`${label} does not exist`);
   }
   const target = path.join(dir, name);
   if (path.dirname(target) !== dir) {
@@ -67,4 +109,39 @@ export async function assertMediaFile(name: unknown, workspaceRoot: string): Pro
     throw new ContainmentError(`${target} is not a regular file`);
   }
   return target;
+}
+
+/**
+ * Move the loose image `.lavagna/media/<name>` into `.lavagna/media/images/`,
+ * creating that folder. Both ends pass the same checks as the cleanup: a
+ * regular image file, real folders, no links. Resolves 'exists', having
+ * changed nothing, when the name is taken in `images/` — the copy is
+ * exclusive (`COPYFILE_EXCL`), so nothing is ever overwritten. The original is
+ * removed only once the copy is complete; if that fails, the copy is.
+ */
+export async function moveIntoImages(name: string, workspaceRoot: string): Promise<'moved' | 'exists'> {
+  const source = await assertMediaFile(name, workspaceRoot);
+  const dir = await realImagesDir(workspaceRoot, { create: true });
+  if (!dir) {
+    throw new ContainmentError('.lavagna/media does not exist');
+  }
+  const target = path.join(dir, name);
+  if ((await inspectWriteTarget(target, path.resolve(workspaceRoot))).kind !== 'absent') {
+    return 'exists';
+  }
+  try {
+    await fs.copyFile(source, target, fs.constants.COPYFILE_EXCL);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      return 'exists';
+    }
+    throw error;
+  }
+  try {
+    await fs.unlink(source);
+  } catch (error) {
+    await fs.unlink(target).catch(() => undefined);
+    throw error;
+  }
+  return 'moved';
 }

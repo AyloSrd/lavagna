@@ -6,7 +6,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, suite, test } from 'vitest';
-import { assertMediaFile, realMediaDir } from '../../infrastructure/paths/mediaPath';
+import { assertMediaFile, moveIntoImages, realImagesDir, realMediaDir } from '../../infrastructure/paths/mediaPath';
 import { ContainmentError } from '../../infrastructure/paths/realPath';
 
 let base: string;
@@ -88,5 +88,54 @@ suite('assertMediaFile', () => {
   test('a missing file is refused', async () => {
     mediaFile('a.png');
     await assert.rejects(assertMediaFile('b.png', ws), ContainmentError);
+  });
+});
+
+suite('images/', () => {
+  const images = () => path.join(ws, '.lavagna', 'media', 'images');
+
+  test('realImagesDir creates images/ only inside a real media folder', async () => {
+    assert.strictEqual(await realImagesDir(ws, { create: true }), null);
+    mediaFile('a.png');
+    assert.strictEqual(await realImagesDir(ws), null);
+    assert.strictEqual(await realImagesDir(ws, { create: true }), images());
+    assert.ok(fs.statSync(images()).isDirectory());
+  });
+
+  test('a symlinked images folder is refused, and nothing is moved into it', async () => {
+    mediaFile('a.png');
+    fs.symlinkSync(outside, images());
+    await assert.rejects(realImagesDir(ws, { create: true }), ContainmentError);
+    await assert.rejects(moveIntoImages('a.png', ws), ContainmentError);
+    assert.ok(fs.existsSync(path.join(ws, '.lavagna', 'media', 'a.png')));
+    assert.deepStrictEqual(fs.readdirSync(outside), ['photo.png']);
+  });
+
+  test('assertMediaFile checks images/ when asked', async () => {
+    mediaFile('images/b.png');
+    assert.strictEqual(await assertMediaFile('b.png', ws, 'images'), path.join(images(), 'b.png'));
+    await assert.rejects(assertMediaFile('b.png', ws), ContainmentError);
+  });
+
+  test('moveIntoImages moves a loose image and never overwrites', async () => {
+    mediaFile('a.png');
+    mediaFile('b.png');
+    fs.mkdirSync(images());
+    fs.writeFileSync(path.join(images(), 'b.png'), 'kept');
+    assert.strictEqual(await moveIntoImages('a.png', ws), 'moved');
+    assert.strictEqual(await moveIntoImages('b.png', ws), 'exists');
+    assert.ok(!fs.existsSync(path.join(ws, '.lavagna', 'media', 'a.png')));
+    assert.strictEqual(fs.readFileSync(path.join(images(), 'a.png'), 'utf8'), 'x');
+    assert.strictEqual(fs.readFileSync(path.join(images(), 'b.png'), 'utf8'), 'kept');
+    assert.ok(fs.existsSync(path.join(ws, '.lavagna', 'media', 'b.png')));
+  });
+
+  test('moveIntoImages refuses links, folders and non-images', async () => {
+    mediaFile('notes.md');
+    fs.mkdirSync(path.join(ws, '.lavagna', 'media', 'dir.png'));
+    fs.symlinkSync(path.join(outside, 'photo.png'), path.join(ws, '.lavagna', 'media', 'link.png'));
+    for (const name of ['notes.md', 'dir.png', 'link.png', '.gitkeep', '../a.png']) {
+      await assert.rejects(moveIntoImages(name, ws), ContainmentError, name);
+    }
   });
 });

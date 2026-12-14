@@ -38,6 +38,10 @@ suite('findUnusedMedia', () => {
     assert.deepStrictEqual(findUnusedMedia(media, [board]), []);
   });
 
+  test('a link into media/images/ counts', () => {
+    assert.deepStrictEqual(findUnusedMedia(['aaa.png', 'bbb.png'], ['![a](media/images/aaa.png)']), ['bbb.png']);
+  });
+
   test('matching ignores case', () => {
     assert.deepStrictEqual(findUnusedMedia(['Shot.PNG'], ['![a](media/shot.png)']), []);
   });
