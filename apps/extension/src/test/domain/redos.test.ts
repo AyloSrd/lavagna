@@ -3,6 +3,7 @@ import { suite, test } from 'vitest';
 import { imageTarget, parseBlocks } from '../../domain/blocks/parseBlocks';
 import { toMermaid } from '../../webview/format/mermaid';
 import { parseSequence } from '../../webview/format/sequence';
+import { parseEr } from '../../webview/format/er';
 
 // Regression tests for catastrophic regex backtracking.
 //
@@ -270,6 +271,23 @@ suite('sequence parser: adversarial input is fast', () => {
   for (const [name, line] of cases) {
     test(name, () => {
       within(name, () => parseSequence('sequenceDiagram\n' + line));
+    });
+  }
+});
+
+suite('ER parser: adversarial input is fast', () => {
+  const sp = ' '.repeat(90_000);
+  const cases: [string, string][] = [
+    ['relationship + spaces + junk', 'A ||--o{ B' + sp + '!'],
+    ['relationship label + spaces + CR', 'A ||--o{ B :' + sp + 'x\ry'],
+    ['entity + spaces + no brace', 'A' + sp + 'x'],
+    ['attribute + spaces + junk', 'A {\n  string id' + sp + '!'],
+    ['attribute keys + spaces + junk', 'A {\n  string id PK' + ' ,PK'.repeat(30_000) + '!'],
+    ['attribute comment unclosed', 'A {\n  string id PK' + sp + '"x' + sp],
+  ];
+  for (const [name, body] of cases) {
+    test(name, () => {
+      within(name, () => parseEr('erDiagram\n' + body));
     });
   }
 });

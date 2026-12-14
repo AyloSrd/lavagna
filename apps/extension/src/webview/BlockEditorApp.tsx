@@ -5,8 +5,10 @@ import { BlockSync } from './sync';
 import { ConflictBanner } from './components/ConflictBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CanvasEditor } from './editors/CanvasEditor';
+import { ErEditor } from './editors/ErEditor';
 import { FlowEditor } from './editors/FlowEditor';
 import { SequenceEditor } from './editors/SequenceEditor';
+import { isErDiagram } from './format/er';
 import { mermaidKindOf } from './format/sequence';
 import { TableEditor } from './editors/TableEditor';
 import { TreeEditor } from './editors/TreeEditor';
@@ -130,6 +132,8 @@ function BlockSession({
             // being refused by the flowchart parser.
             mermaidKindOf(snap.content) === 'sequence' ? (
               <SequenceEditor {...editorProps} />
+            ) : isErDiagram(snap.content) ? (
+              <ErEditor {...editorProps} />
             ) : (
               <FlowEditor {...editorProps} />
             )

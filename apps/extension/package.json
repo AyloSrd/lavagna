@@ -87,6 +87,11 @@
         "category": "Lavagna"
       },
       {
+        "command": "lavagna.insertBlock.er",
+        "title": "Insert ER Diagram",
+        "category": "Lavagna"
+      },
+      {
         "command": "lavagna.insertBlock.tree",
         "title": "Insert Tree",
         "category": "Lavagna"
@@ -177,6 +182,10 @@
           "when": "resourceFilename =~ /\\.lavagna\\.md$/"
         },
         {
+          "command": "lavagna.insertBlock.er",
+          "when": "resourceFilename =~ /\\.lavagna\\.md$/"
+        },
+        {
           "command": "lavagna.insertBlock.spiral",
           "when": "resourceFilename =~ /\\.lavagna\\.md$/"
         },
@@ -216,24 +225,28 @@
           "group": "blocks@2"
         },
         {
-          "command": "lavagna.insertBlock.tree",
+          "command": "lavagna.insertBlock.er",
           "group": "blocks@3"
         },
         {
-          "command": "lavagna.insertBlock.canvas",
+          "command": "lavagna.insertBlock.tree",
           "group": "blocks@4"
         },
         {
-          "command": "lavagna.insertBlock.table",
+          "command": "lavagna.insertBlock.canvas",
           "group": "blocks@5"
         },
         {
-          "command": "lavagna.insertBlock.spiral",
+          "command": "lavagna.insertBlock.table",
           "group": "blocks@6"
         },
         {
-          "command": "lavagna.insertFileRef",
+          "command": "lavagna.insertBlock.spiral",
           "group": "blocks@7"
+        },
+        {
+          "command": "lavagna.insertFileRef",
+          "group": "blocks@8"
         }
       ],
       "view/title": [
