@@ -1,6 +1,6 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
-import { IMAGES_DIR } from '../../domain/media/mediaLinks';
+import { IMAGES_DIR, MediaFolder } from '../../domain/media/mediaLinks';
 import { isCleanableMediaName } from '../../domain/media/unusedMedia';
 import { assertRealPathInside, ContainmentError } from './realPath';
 import { inspectWriteTarget } from './writeTarget';
@@ -19,12 +19,6 @@ export const MEDIA_DIR = ['.lavagna', 'media'];
 /** Where new images go: `.lavagna/media/images/`. */
 export const IMAGES_PATH = [...MEDIA_DIR, IMAGES_DIR];
 
-/**
- * Which folder an image is in: directly in `.lavagna/media/` (where images
- * were saved before `images/` existed), or in `.lavagna/media/images/`.
- */
-export type MediaFolder = 'loose' | 'images';
-
 const segmentsOf = (folder: MediaFolder): string[] => (folder === 'images' ? IMAGES_PATH : MEDIA_DIR);
 
 /**
@@ -36,30 +30,8 @@ export function realMediaDir(workspaceRoot: string): Promise<string | null> {
   return realFolder(workspaceRoot, 'loose');
 }
 
-/**
- * Like realMediaDir, for `.lavagna/media/images/`. With `create`, a missing
- * `images/` is made (inside a real `.lavagna/media/` only) and its path
- * returned; the check runs again on what is there afterwards.
- */
-export async function realImagesDir(workspaceRoot: string, options: { create?: boolean } = {}): Promise<string | null> {
-  const dir = await realFolder(workspaceRoot, 'images');
-  if (dir || !options.create) {
-    return dir;
-  }
-  if (!(await realMediaDir(workspaceRoot))) {
-    return null;
-  }
-  try {
-    await fs.mkdir(path.join(path.resolve(workspaceRoot), ...IMAGES_PATH));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
-      throw error;
-    }
-  }
-  return realFolder(workspaceRoot, 'images');
-}
-
-async function realFolder(workspaceRoot: string, folder: MediaFolder): Promise<string | null> {
+/** Like realMediaDir, for `.lavagna/media/` or its `images/`. */
+export async function realFolder(workspaceRoot: string, folder: MediaFolder): Promise<string | null> {
   const root = path.resolve(workspaceRoot);
   const dir = path.join(root, ...segmentsOf(folder));
   await assertRealPathInside(dir, root, { allowSymlinks: false });
@@ -112,36 +84,66 @@ export async function assertMediaFile(name: unknown, workspaceRoot: string, fold
 }
 
 /**
- * Move the loose image `.lavagna/media/<name>` into `.lavagna/media/images/`,
- * creating that folder. Both ends pass the same checks as the cleanup: a
- * regular image file, real folders, no links. Resolves 'exists', having
- * changed nothing, when the name is taken in `images/` — the copy is
- * exclusive (`COPYFILE_EXCL`), so nothing is ever overwritten. The original is
- * removed only once the copy is complete; if that fails, the copy is.
+ * Compare the loose image `<name>` with `images/<name>`, byte for byte. Both
+ * pass the cleanup's checks: regular image files in real folders, no links.
  */
-export async function moveIntoImages(name: string, workspaceRoot: string): Promise<'moved' | 'exists'> {
+export async function imageTwin(name: string, workspaceRoot: string): Promise<{ source: string; target: string; twin: 'absent' | 'identical' | 'different' }> {
   const source = await assertMediaFile(name, workspaceRoot);
-  const dir = await realImagesDir(workspaceRoot, { create: true });
-  if (!dir) {
-    throw new ContainmentError('.lavagna/media does not exist');
+  const target = path.join(path.dirname(source), IMAGES_DIR, name);
+  if ((await inspectWriteTarget(target, path.resolve(workspaceRoot))).kind === 'absent') {
+    return { source, target, twin: 'absent' };
   }
-  const target = path.join(dir, name);
-  if ((await inspectWriteTarget(target, path.resolve(workspaceRoot))).kind !== 'absent') {
-    return 'exists';
+  const [a, b] = await Promise.all([fs.readFile(source), fs.readFile(target)]);
+  return { source, target, twin: a.equals(b) ? 'identical' : 'different' };
+}
+
+/**
+ * Copy the loose image `<name>` into `images/` (created if missing), never
+ * overwriting: the target is opened exclusively, and removed again if this
+ * call created it and the copy then failed or does not read back identical.
+ * True when `images/<name>` holds the same bytes; false when it holds others.
+ */
+export async function copyIntoImages(name: string, workspaceRoot: string): Promise<boolean> {
+  const { source, target, twin } = await imageTwin(name, workspaceRoot);
+  if (twin !== 'absent') {
+    return twin === 'identical';
   }
+  await fs.mkdir(path.dirname(target)).catch((error) => {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+      throw error;
+    }
+  });
+  if (!(await realFolder(workspaceRoot, 'images'))) {
+    throw new ContainmentError(`${path.dirname(target)} is not a folder`);
+  }
+  let created = false;
   try {
-    await fs.copyFile(source, target, fs.constants.COPYFILE_EXCL);
+    const handle = await fs.open(target, 'wx');
+    created = true;
+    try {
+      await handle.writeFile(await fs.readFile(source));
+    } finally {
+      await handle.close();
+    }
+    if ((await imageTwin(name, workspaceRoot)).twin !== 'identical') {
+      throw new Error(`${target} did not read back identical`);
+    }
+    return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-      return 'exists';
+    if (created) {
+      await fs.unlink(target).catch(() => undefined);
+    } else if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      return (await imageTwin(name, workspaceRoot)).twin === 'identical';
     }
     throw error;
   }
-  try {
-    await fs.unlink(source);
-  } catch (error) {
-    await fs.unlink(target).catch(() => undefined);
-    throw error;
+}
+
+/** Delete the loose image `<name>` — only when `images/<name>` is an identical copy. */
+export async function removeLooseTwin(name: string, workspaceRoot: string): Promise<void> {
+  const { source, twin } = await imageTwin(name, workspaceRoot);
+  if (twin !== 'identical') {
+    throw new ContainmentError(`${name} has no identical copy in images/`);
   }
-  return 'moved';
+  await fs.unlink(source);
 }

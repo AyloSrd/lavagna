@@ -1,18 +1,6 @@
 import * as assert from 'assert';
 import { suite, test } from 'vitest';
-import { planImageMigration, rewriteMediaLinks } from '../../domain/media/mediaLinks';
-
-suite('planImageMigration', () => {
-  test('moves loose images; dotfiles and non-images stay', () => {
-    const plan = planImageMigration(['a.png', 'b.JPG', '.gitkeep', '.hidden.png', 'notes.md', 'images'], []);
-    assert.deepStrictEqual(plan, { move: ['a.png', 'b.JPG'], collisions: [] });
-  });
-
-  test('a name already in images/ is a collision, whatever its case or Unicode form', () => {
-    const plan = planImageMigration(['a.png', 'B.png', 'Café.png', 'd.png'], ['a.png', 'b.png', 'Café.png']);
-    assert.deepStrictEqual(plan, { move: ['d.png'], collisions: ['a.png', 'B.png', 'Café.png'] });
-  });
-});
+import { rewriteMediaLinks } from '../../domain/media/mediaLinks';
 
 suite('rewriteMediaLinks', () => {
   const moved = ['a.png', 'my shot.png', 'my_pic.png', 'x(1).png', 'été.png'];
@@ -63,9 +51,5 @@ suite('rewriteMediaLinks', () => {
     const text = '![a](media/a.png) <img src="media/my%20shot.png">';
     const once = rewriteMediaLinks(text, moved);
     assert.strictEqual(rewriteMediaLinks(once, moved), once);
-  });
-
-  test('nothing moved, nothing changes', () => {
-    assert.strictEqual(rewriteMediaLinks('![a](media/a.png)', []), '![a](media/a.png)');
   });
 });

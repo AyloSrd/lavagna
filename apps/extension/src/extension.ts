@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { BoardRepositoryPort } from './application/ports/BoardRepositoryPort';
-import { MediaLibraryPort } from './application/usecases/media';
+import { MediaPort } from './application/ports/MediaPort';
 import { VsCodeBoardRepository } from './infrastructure/boards/VsCodeBoardRepository';
 import { NoopBoardRepository } from './infrastructure/boards/NoopBoardRepository';
 import { VsCodeMediaRepository } from './infrastructure/media/VsCodeMediaRepository';
@@ -36,7 +36,7 @@ export function activate(context: vscode.ExtensionContext) {
   const boards: BoardRepositoryPort = workspaceRoot
     ? new VsCodeBoardRepository(workspaceRoot)
     : new NoopBoardRepository();
-  const media: MediaLibraryPort = workspaceRoot
+  const media: MediaPort = workspaceRoot
     ? new VsCodeMediaRepository(workspaceRoot)
     : new NoopMediaRepository();
 

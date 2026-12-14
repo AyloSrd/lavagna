@@ -1,9 +1,10 @@
 import * as crypto from 'crypto';
 import * as vscode from 'vscode';
-import { MediaLibraryPort } from '../../application/usecases/media';
+import { ImageTwin, MediaPort } from '../../application/ports/MediaPort';
 import { Board } from '../../domain/boards/board';
+import { MediaFolder } from '../../domain/media/mediaLinks';
 import { log } from '../logging/log';
-import { assertMediaFile, IMAGES_PATH, moveIntoImages, realImagesDir, realMediaDir } from '../paths/mediaPath';
+import { assertMediaFile, copyIntoImages, IMAGES_PATH, imageTwin, realFolder, removeLooseTwin } from '../paths/mediaPath';
 import { assertRealPathInside, ContainmentError } from '../paths/realPath';
 import { createFileExclusive, inspectWriteTarget, WriteTarget } from '../paths/writeTarget';
 
@@ -20,7 +21,7 @@ import { createFileExclusive, inspectWriteTarget, WriteTarget } from '../paths/w
  * workspace root is shown to be real folders and the file is either absent or
  * already a regular file.
  */
-export class VsCodeMediaRepository implements MediaLibraryPort {
+export class VsCodeMediaRepository implements MediaPort {
   readonly isAvailable = true;
 
   constructor(private readonly _workspaceRoot: vscode.Uri) {}
@@ -56,15 +57,8 @@ export class VsCodeMediaRepository implements MediaLibraryPort {
     return relative;
   }
 
-  async listFiles(): Promise<string[]> {
-    return this._plainFiles(await this._guard(() => realMediaDir(this._localRoot())));
-  }
-
-  async listImageFiles(): Promise<string[]> {
-    return this._plainFiles(await this._guard(() => realImagesDir(this._localRoot())));
-  }
-
-  private async _plainFiles(dir: string | null): Promise<string[]> {
+  async listFiles(folder: MediaFolder = 'loose'): Promise<string[]> {
+    const dir = await this._guard(() => realFolder(this._localRoot(), folder));
     if (!dir) {
       return [];
     }
@@ -73,33 +67,34 @@ export class VsCodeMediaRepository implements MediaLibraryPort {
     return entries.filter(([, type]) => type === vscode.FileType.File).map(([name]) => name);
   }
 
-  async trash(name: string): Promise<void> {
-    const target = await this._guard(() => assertMediaFile(name, this._localRoot()));
+  async trash(name: string, folder: MediaFolder = 'loose'): Promise<void> {
+    const target = await this._guard(() => assertMediaFile(name, this._localRoot(), folder));
     await vscode.workspace.fs.delete(vscode.Uri.file(target), { useTrash: true });
   }
 
-  async trashImage(name: string): Promise<void> {
-    const target = await this._guard(() => assertMediaFile(name, this._localRoot(), 'images'));
-    await vscode.workspace.fs.delete(vscode.Uri.file(target), { useTrash: true });
+  async imageTwin(name: string): Promise<ImageTwin> {
+    return (await this._guard(() => imageTwin(name, this._localRoot()))).twin;
   }
 
-  async moveToImages(name: string): Promise<'moved' | 'exists'> {
-    return this._guard(() => moveIntoImages(name, this._localRoot()));
+  async copyToImages(name: string): Promise<boolean> {
+    return this._guard(() => copyIntoImages(name, this._localRoot()));
+  }
+
+  async removeLoose(name: string): Promise<void> {
+    await this._guard(() => removeLooseTwin(name, this._localRoot()));
   }
 
   /**
-   * Through the editor, not the disk: a WorkspaceEdit on the document keeps an
-   * open editor — and its undo stack — in step, where a raw write would clash
-   * with unsaved edits. Only the inserted text changes. A board the user has
-   * unsaved edits in is left unsaved, so saving it stays their call; any other
-   * is saved at once, so its links match the moved files on disk.
+   * Through the editor, not the disk: a WorkspaceEdit keeps an open editor and
+   * its undo stack in step, where a raw write would clash with unsaved edits.
+   * A board with unsaved edits is left for the user to save.
    */
   async insertInBoard(
     board: Board,
     text: string,
     plan: (current: string) => number[],
-  ): Promise<'unchanged' | 'saved' | 'unsaved'> {
-    // Same rule as for the images: nothing is written through a link.
+  ): Promise<{ inserted: number; dirty: boolean }> {
+    // As for images, nothing is written through a link. (listAll refused non-files.)
     try {
       await assertRealPathInside(board.fsPath, this._localRoot(), { allowSymlinks: false });
     } catch (error) {
@@ -109,29 +104,21 @@ export class VsCodeMediaRepository implements MediaLibraryPort {
       }
       throw error;
     }
-    if ((await vscode.workspace.fs.stat(vscode.Uri.file(board.fsPath))).type !== vscode.FileType.File) {
-      throw new Error('it is not a plain file, so it was not edited');
-    }
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(board.fsPath));
     const offsets = plan(doc.getText());
-    if (offsets.length === 0) {
-      return 'unchanged';
-    }
-    const wasDirty = doc.isDirty;
+    // Dirty even with nothing to insert: the file on disk may still hold old links.
+    const dirty = doc.isDirty;
     const edit = new vscode.WorkspaceEdit();
     for (const offset of offsets) {
       edit.insert(doc.uri, doc.positionAt(offset), text);
     }
-    if (!(await vscode.workspace.applyEdit(edit))) {
+    if (offsets.length > 0 && !(await vscode.workspace.applyEdit(edit))) {
       throw new Error('the editor refused the edit');
     }
-    if (wasDirty) {
-      return 'unsaved';
-    }
-    if (!(await doc.save())) {
+    if (offsets.length > 0 && !dirty && !(await doc.save())) {
       throw new Error('the board could not be saved');
     }
-    return 'saved';
+    return { inserted: offsets.length, dirty };
   }
 
   /**

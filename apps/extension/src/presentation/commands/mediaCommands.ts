@@ -1,12 +1,7 @@
 import * as vscode from 'vscode';
 import { BoardRepositoryPort } from '../../application/ports/BoardRepositoryPort';
-import {
-  findLooseImages,
-  findUnusedMediaFiles,
-  MediaLibraryPort,
-  migrateLooseImages,
-  trashUnusedMedia,
-} from '../../application/usecases/media';
+import { MediaPort } from '../../application/ports/MediaPort';
+import { findLooseImages, findUnusedMediaFiles, migrateLooseImages, trashUnusedMedia } from '../../application/usecases/media';
 import { log } from '../../infrastructure/logging/log';
 
 /** How many file names the confirmation lists before summarising the rest. */
@@ -14,7 +9,7 @@ const LISTED = 10;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export function registerMediaCommands(media: MediaLibraryPort, boards: BoardRepositoryPort): vscode.Disposable[] {
+export function registerMediaCommands(media: MediaPort, boards: BoardRepositoryPort): vscode.Disposable[] {
   return [
     // The brush only looks. Nothing is removed until the user has seen every
     // name in a list and then picked "Move to Trash" in a modal.
@@ -109,44 +104,35 @@ export function registerMediaCommands(media: MediaLibraryPort, boards: BoardRepo
  * to move them into `images/` and relink the boards. Nothing moves without a
  * Move click; Later, or closing the prompt, asks again next time.
  */
-export async function offerImageMigration(media: MediaLibraryPort, boards: BoardRepositoryPort): Promise<void> {
+export async function offerImageMigration(media: MediaPort, boards: BoardRepositoryPort): Promise<void> {
   const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-  let loose: string[];
-  try {
-    loose = media.isAvailable ? await findLooseImages(media) : [];
-  } catch (error) {
-    log(`migrateMedia: not offered — ${reasonOf(error)}`);
-    return;
-  }
-  const pick = loose.length === 0 ? undefined : await vscode.window.showInformationMessage(
-    `Lavagna: move ${plural(loose.length, 'image', 'images')} to .lavagna/media/images/ and update their links in your boards?`,
-    'Move',
-    'Later',
-  );
-  if (pick !== 'Move') {
-    return;
-  }
+  let moving = false;
   let r;
   try {
+    const loose = media.isAvailable ? await findLooseImages(media) : [];
+    const pick = loose.length === 0 ? undefined : await vscode.window.showInformationMessage(
+      `Lavagna: move ${plural(loose.length, 'image', 'images')} to .lavagna/media/images/ and update their links in your boards?`,
+      'Move',
+      'Later',
+    );
+    if (pick !== 'Move') {
+      return;
+    }
+    moving = true;
     r = await migrateLooseImages(media, boards);
   } catch (error) {
-    log(`migrateMedia: failed — ${reasonOf(error)}`);
-    vscode.window.showErrorMessage(`Lavagna: could not move the images, so no board was changed. ${reasonOf(error)}`);
-    return;
+    // Not offered (a virtual workspace, a linked media folder) is only logged.
+    log(`migrateMedia: ${reasonOf(error)}`);
+    return void (moving && vscode.window.showErrorMessage(`Lavagna: nothing was moved. ${reasonOf(error)}`));
   }
-  const skipped = r.skipped.map((name) => ({ name, reason: 'kept in .lavagna/media, images/ already has that name' }));
-  const problems = [...skipped, ...r.failed, ...r.boardsFailed];
-  problems.forEach(({ name, reason }) => log(`migrateMedia: ${name} — ${reason}`));
+  [...r.failed, ...r.boardsFailed].forEach(({ name, reason }) => log(`migrateMedia: ${name} — ${reason}`));
   const summary = [
     `moved ${plural(r.moved.length, 'image', 'images')}, updated ${plural(r.boardsUpdated.length, 'board', 'boards')}`,
-    r.skipped.length > 0 ? `skipped ${r.skipped.length} already in images/` : '',
-    r.failed.length > 0 ? `${r.failed.length} could not be moved` : '',
-    r.boardsFailed.length > 0 ? `${plural(r.boardsFailed.length, 'board', 'boards')} could not be updated` : '',
-    r.boardsUnsaved.length > 0 ? `save ${r.boardsUnsaved.join(', ')} to keep the new links` : '',
+    r.skipped.length > 0 && `skipped ${r.skipped.join(', ')}: images/ holds a different file`,
+    r.failed.length + r.boardsFailed.length > 0 && `${r.failed.length + r.boardsFailed.length} failed (see the Lavagna output)`,
+    r.boardsUnsaved.length > 0 && `save ${r.boardsUnsaved.join(', ')}`,
+    r.kept.length > 0 && `kept the originals of ${r.kept.join(', ')} until every board is saved`,
   ].filter(Boolean).join('; ');
-  if (problems.length > 0) {
-    vscode.window.showWarningMessage(`Lavagna: ${summary}. The names are in the Lavagna output.`);
-  } else {
-    vscode.window.showInformationMessage(`Lavagna: ${summary}.`);
-  }
+  const warn = r.skipped.length + r.failed.length + r.boardsFailed.length + r.kept.length > 0;
+  (warn ? vscode.window.showWarningMessage : vscode.window.showInformationMessage)(`Lavagna: ${summary}.`);
 }

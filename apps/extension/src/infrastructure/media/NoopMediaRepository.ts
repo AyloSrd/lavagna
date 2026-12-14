@@ -1,8 +1,7 @@
-import { MediaUnavailableError } from '../../application/ports/MediaPort';
-import { MediaLibraryPort } from '../../application/usecases/media';
+import { MediaPort, MediaUnavailableError } from '../../application/ports/MediaPort';
 
 /** Used when no workspace folder is open — media saving is disabled. */
-export class NoopMediaRepository implements MediaLibraryPort {
+export class NoopMediaRepository implements MediaPort {
   readonly isAvailable = false;
 
   async save(_bytes: Uint8Array, _ext: string): Promise<string> {
@@ -13,23 +12,23 @@ export class NoopMediaRepository implements MediaLibraryPort {
     return [];
   }
 
-  async listImageFiles(): Promise<string[]> {
-    return [];
-  }
-
   async trash(_name: string): Promise<void> {
     throw new MediaUnavailableError();
   }
 
-  async trashImage(_name: string): Promise<void> {
+  async imageTwin(): Promise<'absent'> {
+    return 'absent';
+  }
+
+  async copyToImages(): Promise<boolean> {
     throw new MediaUnavailableError();
   }
 
-  async moveToImages(_name: string): Promise<'moved' | 'exists'> {
+  async removeLoose(): Promise<void> {
     throw new MediaUnavailableError();
   }
 
-  async insertInBoard(): Promise<'unchanged'> {
+  async insertInBoard(): Promise<never> {
     throw new MediaUnavailableError();
   }
 }

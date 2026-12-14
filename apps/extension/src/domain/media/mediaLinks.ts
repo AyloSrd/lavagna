@@ -1,59 +1,29 @@
-// Moving images from `.lavagna/media/` into `.lavagna/media/images/`, and
-// relinking the boards that point at them. Pure — no vscode, no fs.
+// Relinking boards when images move from `.lavagna/media/` into
+// `.lavagna/media/images/`. Pure — no vscode, no fs.
 
 import { isCleanableMediaName } from './unusedMedia';
 
 /** The folder new images go to, under `.lavagna/media/`. */
 export const IMAGES_DIR = 'images';
 
-/** One spelling for comparing: composed Unicode, lower case (as unusedMedia does). */
-const fold = (text: string): string => text.normalize('NFC').toLowerCase();
-
-export interface ImageMigrationPlan {
-  /** Loose images to move into `images/`. */
-  move: string[];
-  /** Loose images whose name is already taken in `images/`; left where they are. */
-  collisions: string[];
-}
-
-/**
- * Which of `looseFiles` (plain files directly in `.lavagna/media/`) move into
- * `images/`. Only image names do — never dotfiles or anything else. A name
- * already in `images/` is a collision, compared without case or Unicode form
- * since macOS would treat `A.png` and `a.png` as one file.
- */
-export function planImageMigration(looseFiles: readonly string[], imageFiles: readonly string[]): ImageMigrationPlan {
-  const taken = new Set(imageFiles.map(fold));
-  const plan: ImageMigrationPlan = { move: [], collisions: [] };
-  for (const name of looseFiles) {
-    if (!isCleanableMediaName(name)) {
-      continue;
-    }
-    (taken.has(fold(name)) ? plan.collisions : plan.move).push(name);
-  }
-  return plan;
-}
+/** Directly in `.lavagna/media/` (images saved before `images/` existed), or in `images/`. */
+export type MediaFolder = 'loose' | 'images';
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
 /**
- * A pattern for every way a board may spell `name`: each character as itself
- * (any case), markdown-escaped (`\_`) when it is ASCII punctuation, or
- * percent-encoded as UTF-8 (`%C3%A9`); in composed and decomposed Unicode.
+ * Every way a board may spell `name`: each character as itself (any case),
+ * markdown-escaped when ASCII punctuation, or percent-encoded as UTF-8; in
+ * composed and decomposed Unicode.
  */
 function namePattern(name: string): string {
-  const forms = new Set([name.normalize('NFC'), name.normalize('NFD')]);
-  return [...forms]
+  return [...new Set([name.normalize('NFC'), name.normalize('NFD')])]
     .map((form) =>
       [...form]
         .map((ch) => {
-          const alternatives = [escapeRegExp(ch)];
-          if (/[!-/:-@[-`{-~]/.test(ch)) {
-            alternatives.push(`\\\\${escapeRegExp(ch)}`);
-          }
           const encoded = [...new TextEncoder().encode(ch)].map((b) => `%${b.toString(16).padStart(2, '0')}`).join('');
-          alternatives.push(encoded);
-          return `(?:${alternatives.join('|')})`;
+          const escaped = /[!-/:-@[-`{-~]/.test(ch) ? `|\\\\${escapeRegExp(ch)}` : '';
+          return `(?:${escapeRegExp(ch)}${escaped}|${encoded})`;
         })
         .join(''),
     )
@@ -61,38 +31,30 @@ function namePattern(name: string): string {
 }
 
 /**
- * Where to insert `images/` in `text` so every link to one of `movedNames`
- * that went through `media/` points into `images/` instead. Offsets ascending.
- *
- * A link is `media/<name>` that starts a link target — after `(`, `<`, a
- * quote, `=` or whitespace — optionally spelled `./media/…` or
- * `(../)*.lavagna/media/…`, and ends at the name: a `)`, `>`, quote, `?`, `#`,
- * `|`, `]`, whitespace or the end follows. So `foo-media/x.png`,
- * `docs/media/x.png` and `media/images/x.png` are not touched, and running it
- * again on its own output changes nothing.
+ * Where to insert `images/` in `text` so each link to one of `names` through
+ * `media/` points into `images/`. A link starts a target — after `(`, `<`, a
+ * quote, `=` or whitespace — as `media/`, `./media/` or `(../)*.lavagna/media/`,
+ * and the name ends it (`)`, `>`, a quote, `?`, `#`, `|`, `]`, whitespace or the
+ * end follows). So `foo-media/x.png`, `docs/media/x.png` and
+ * `media/images/x.png` are left alone, and a second run changes nothing.
  */
-export function mediaLinkInsertions(text: string, movedNames: readonly string[]): number[] {
-  const names = movedNames.filter(isCleanableMediaName);
-  if (names.length === 0) {
+export function mediaLinkInsertions(text: string, names: readonly string[]): number[] {
+  const images = names.filter(isCleanableMediaName);
+  if (images.length === 0) {
     return [];
   }
-  const anyName = [...names].sort((a, b) => b.length - a.length).map(namePattern).join('|');
   const link = new RegExp(
-    `(?<=^|[\\s(<"'=])((?:\\./|(?:\\.\\./)*\\.lavagna/)?media/)(?:${anyName})(?=$|[\\s)>"'?#|\\]])`,
+    `(?<=^|[\\s(<"'=])((?:\\./|(?:\\.\\./)*\\.lavagna/)?media/)(?:${images.map(namePattern).join('|')})(?=$|[\\s)>"'?#|\\]])`,
     'giu',
   );
-  const offsets: number[] = [];
-  for (const match of text.matchAll(link)) {
-    offsets.push((match.index ?? 0) + match[1].length);
-  }
-  return offsets;
+  return [...text.matchAll(link)].map((match) => (match.index ?? 0) + match[1].length);
 }
 
-/** `text` with every link to one of `movedNames` pointed into `media/images/`. */
-export function rewriteMediaLinks(text: string, movedNames: readonly string[]): string {
+/** `text` with every link to one of `names` pointed into `media/images/`. */
+export function rewriteMediaLinks(text: string, names: readonly string[]): string {
   let out = '';
   let last = 0;
-  for (const offset of mediaLinkInsertions(text, movedNames)) {
+  for (const offset of mediaLinkInsertions(text, names)) {
     out += `${text.slice(last, offset)}${IMAGES_DIR}/`;
     last = offset;
   }

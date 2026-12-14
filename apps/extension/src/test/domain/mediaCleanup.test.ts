@@ -1,50 +1,47 @@
 import * as assert from 'assert';
 import { suite, test } from 'vitest';
 import { BoardRepositoryPort } from '../../application/ports/BoardRepositoryPort';
-import {
-  findUnusedMediaFiles,
-  MediaLibraryPort,
-  migrateLooseImages,
-  trashUnusedMedia,
-} from '../../application/usecases/media';
+import { MediaPort } from '../../application/ports/MediaPort';
+import { findLooseImages, findUnusedMediaFiles, migrateLooseImages, trashUnusedMedia } from '../../application/usecases/media';
 import { Board } from '../../domain/boards/board';
 
-type FakeMedia = MediaLibraryPort & { trashed: string[]; loose: string[]; images: string[] };
+type FakeMedia = MediaPort & { trashed: string[]; loose: string[]; images: Record<string, string> };
 
-/** `files` loose in `.lavagna/media/`, `images` in `images/`; `failing` names throw on trash or move. */
-function fakeMedia(files: string[], failing: string[] = [], images: string[] = [], boards?: { texts: Record<string, string> }): FakeMedia {
+/** Loose `files` hold 'x'; `images` maps name → content; `failing` names (files or board slugs) throw. */
+function fakeMedia(files: string[], failing: string[] = [], images: Record<string, string> = {}, boards?: { texts: Record<string, string> }, dirty: string[] = []): FakeMedia {
+  const fail = (name: string) => {
+    if (failing.includes(name)) {
+      throw new Error('locked');
+    }
+  };
   const media: FakeMedia = {
     isAvailable: true,
     trashed: [],
     loose: [...files],
-    images: [...images],
+    images: { ...images },
     save: async () => '',
-    listFiles: async () => media.loose.filter((f) => !media.trashed.includes(f)),
-    listImageFiles: async () => media.images.filter((f) => !media.trashed.includes(`images/${f}`)),
-    trash: async (name) => {
-      if (failing.includes(name)) {
-        throw new Error('locked');
-      }
-      media.trashed.push(name);
+    listFiles: async (folder = 'loose') =>
+      folder === 'images'
+        ? Object.keys(media.images).filter((f) => !media.trashed.includes(`images/${f}`))
+        : media.loose.filter((f) => !media.trashed.includes(f)),
+    trash: async (name, folder = 'loose') => {
+      fail(name);
+      media.trashed.push(folder === 'images' ? `images/${name}` : name);
     },
-    trashImage: async (name) => void media.trashed.push(`images/${name}`),
-    moveToImages: async (name) => {
-      if (failing.includes(name)) {
-        throw new Error('locked');
-      }
-      if (media.images.includes(name)) {
-        return 'exists';
-      }
-      media.loose = media.loose.filter((f) => f !== name);
-      media.images.push(name);
-      return 'moved';
+    imageTwin: async (name) => (!(name in media.images) ? 'absent' : media.images[name] === 'x' ? 'identical' : 'different'),
+    copyToImages: async (name) => {
+      fail(name);
+      media.images[name] ??= 'x';
+      return media.images[name] === 'x';
     },
+    removeLoose: async (name) => void (media.loose = media.loose.filter((f) => f !== name)),
     insertInBoard: async (board, text, plan) => {
+      fail(board.slug);
       const offsets = plan(boards!.texts[board.slug]);
       for (const offset of [...offsets].reverse()) {
         boards!.texts[board.slug] = boards!.texts[board.slug].slice(0, offset) + text + boards!.texts[board.slug].slice(offset);
       }
-      return offsets.length === 0 ? 'unchanged' : 'saved';
+      return { inserted: offsets.length, dirty: dirty.includes(board.slug) };
     },
   };
   return media;
@@ -77,7 +74,7 @@ suite('findUnusedMediaFiles', () => {
   });
 
   test('images in images/ are checked too, named images/<name>', async () => {
-    const media = fakeMedia(['old.png', 'gone.png'], [], ['new.png', 'spare.png']);
+    const media = fakeMedia(['old.png', 'gone.png'], [], { 'new.png': 'x', 'spare.png': 'x' });
     const boards = fakeBoards({ one: '![c](media/old.png) ![d](media/images/new.png)' });
     assert.deepStrictEqual(await findUnusedMediaFiles(media, boards), ['images/spare.png', 'gone.png']);
   });
@@ -116,7 +113,7 @@ suite('trashUnusedMedia', () => {
   });
 
   test('an image in images/ is trashed from there', async () => {
-    const media = fakeMedia([], [], ['a.png', 'b.png']);
+    const media = fakeMedia([], [], { 'a.png': 'x', 'b.png': 'x' });
     const result = await trashUnusedMedia(media, fakeBoards({ one: '![c](media/images/b.png)' }), ['images/a.png']);
     assert.deepStrictEqual(result.trashed, ['images/a.png']);
     assert.deepStrictEqual(media.trashed, ['images/a.png']);
@@ -130,15 +127,11 @@ suite('trashUnusedMedia', () => {
 });
 
 suite('migrateLooseImages', () => {
-  test('moves loose images, skips taken names, and relinks only what moved', async () => {
-    const boards = fakeBoards({
-      one: '![a](media/a.png)\n![b](media/b.png)\n![c](media/c.png)',
-      two: 'nothing here',
-    });
-    const media = fakeMedia(['a.png', 'b.png', 'c.png', '.gitkeep', 'notes.txt'], ['c.png'], ['b.png'], boards);
+  test('copies, relinks only what is in images/, then removes those originals', async () => {
+    const boards = fakeBoards({ one: '![a](media/a.png)\n![b](media/b.png)\n![c](media/c.png)', two: 'nothing here' });
+    const media = fakeMedia(['a.png', 'b.png', 'c.png', '.gitkeep', 'notes.txt'], ['c.png'], { 'b.png': 'other' }, boards);
     const result = await migrateLooseImages(media, boards);
-    assert.deepStrictEqual(result.moved, ['a.png']);
-    assert.deepStrictEqual(result.skipped, ['b.png']);
+    assert.deepStrictEqual([result.moved, result.skipped, result.kept], [['a.png'], ['b.png'], []]);
     assert.deepStrictEqual(result.failed, [{ name: 'c.png', reason: 'locked' }]);
     assert.deepStrictEqual(result.boardsUpdated, ['one']);
     assert.strictEqual(boards.texts.one, '![a](media/images/a.png)\n![b](media/b.png)\n![c](media/c.png)');
@@ -146,11 +139,35 @@ suite('migrateLooseImages', () => {
     assert.deepStrictEqual(media.loose, ['b.png', 'c.png', '.gitkeep', 'notes.txt']);
   });
 
-  test('when the boards cannot be listed, nothing moves', async () => {
+  test('an identical twin in images/ counts as moved, and its loose copy goes', async () => {
+    const boards = fakeBoards({ one: '![a](media/a.png)' });
+    const media = fakeMedia(['a.png'], [], { 'a.png': 'x' }, boards);
+    assert.deepStrictEqual((await migrateLooseImages(media, boards)).moved, ['a.png']);
+    assert.strictEqual(boards.texts.one, '![a](media/images/a.png)');
+    assert.deepStrictEqual(media.loose, []);
+  });
+
+  test('a board that fails or stays unsaved keeps every loose original', async () => {
+    for (const [failing, dirty] of [[['two'], []], [[], ['two']]]) {
+      const boards = fakeBoards({ one: '![a](media/a.png)', two: '![a](media/a.png)' });
+      const media = fakeMedia(['a.png'], failing, {}, boards, dirty);
+      const result = await migrateLooseImages(media, boards);
+      assert.deepStrictEqual(result.kept, ['a.png']);
+      assert.deepStrictEqual(media.loose, ['a.png']);
+      assert.ok('a.png' in media.images);
+    }
+  });
+
+  test('a loose image with a different twin is not offered again', async () => {
+    const media = fakeMedia(['a.png', 'b.png', '.gitkeep'], [], { 'b.png': 'other' });
+    assert.deepStrictEqual(await findLooseImages(media), ['a.png']);
+  });
+
+  test('when the boards cannot be listed, nothing is copied', async () => {
     const boards = fakeBoards({ one: '' });
     boards.listAll = async () => { throw new Error('EACCES'); };
-    const media = fakeMedia(['a.png'], [], [], boards);
+    const media = fakeMedia(['a.png'], [], {}, boards);
     await assert.rejects(migrateLooseImages(media, boards), /EACCES/);
-    assert.deepStrictEqual(media.loose, ['a.png']);
+    assert.deepStrictEqual([media.loose, media.images], [['a.png'], {}]);
   });
 });

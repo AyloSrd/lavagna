@@ -5,7 +5,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { VsCodeBoardRepository } from '../infrastructure/boards/VsCodeBoardRepository';
 import { createBoard } from '../application/usecases/boards';
-import { findUnusedMediaFiles, migrateLooseImages } from '../application/usecases/media';
+import { findLooseImages, findUnusedMediaFiles, migrateLooseImages } from '../application/usecases/media';
 import { VsCodeMediaRepository } from '../infrastructure/media/VsCodeMediaRepository';
 import { BoardsTreeProvider } from '../presentation/providers/BoardsTreeProvider';
 
@@ -123,7 +123,7 @@ suite('Move loose images into media/images (integration)', () => {
     assert.ok(fs.existsSync(path.join(tmpRoot, ...saved.split('/'))));
   });
 
-  test('moves the loose images and relinks saved and open boards', async () => {
+  test('copies the loose images, relinks boards, and keeps originals while a board is unsaved', async () => {
     fs.writeFileSync(path.join(mediaDir, 'a.png'), 'a');
     fs.writeFileSync(path.join(mediaDir, 'b.png'), 'loose b');
     fs.writeFileSync(path.join(mediaDir, 'images', 'b.png'), 'images b');
@@ -136,17 +136,16 @@ suite('Move loose images into media/images (integration)', () => {
 
     const media = new VsCodeMediaRepository(root);
     const result = await migrateLooseImages(media, new VsCodeBoardRepository(root));
-    assert.deepStrictEqual(result.moved, ['a.png']);
-    assert.deepStrictEqual(result.skipped, ['b.png']);
-    assert.deepStrictEqual(result.boardsUpdated.sort(), ['Closed', 'Open']);
-    assert.deepStrictEqual(result.boardsUnsaved, ['Open']);
+    assert.deepStrictEqual([result.moved, result.skipped, result.kept, result.boardsUnsaved], [['a.png'], ['b.png'], ['a.png'], ['Open']]);
     assert.strictEqual(fs.readFileSync(board('closed'), 'utf8'), '![canvas](media/images/a.png)\n![canvas](media/b.png)\n');
     assert.strictEqual(doc.getText(), '# Open\n<img src="media/images/a.png">\n');
-    assert.ok(doc.isDirty, 'a board with unsaved edits is left for the user to save');
     assert.strictEqual(fs.readFileSync(path.join(mediaDir, 'images', 'b.png'), 'utf8'), 'images b');
-    assert.deepStrictEqual(await media.listFiles(), ['b.png']);
+    assert.deepStrictEqual((await media.listFiles()).sort(), ['a.png', 'b.png']);
 
+    assert.ok(await doc.save());
     const again = await migrateLooseImages(media, new VsCodeBoardRepository(root));
-    assert.deepStrictEqual([again.moved, again.boardsUpdated], [[], []]);
+    assert.deepStrictEqual([again.moved, again.kept, again.boardsUpdated], [['a.png'], [], []]);
+    assert.deepStrictEqual(await media.listFiles(), ['b.png']);
+    assert.deepStrictEqual(await findLooseImages(media), []);
   });
 });
