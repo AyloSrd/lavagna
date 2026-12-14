@@ -411,8 +411,8 @@ function ErWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
               connectionRadius={28}
               deleteKeyCode={['Delete', 'Backspace']}
               multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
-              selectionOnDrag
-              panOnDrag={[1]}
+              selectionKeyCode="Shift"
+              panOnDrag={[0, 1]}
               panOnScroll
               zoomOnScroll={false}
               zoomOnDoubleClick={false}

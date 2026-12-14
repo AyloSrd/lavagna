@@ -13,7 +13,7 @@ export const SHORTCUTS: ShortcutRow[] = [
   { action: 'Delete step', keys: ['⌫'] },
   { action: 'Deselect / cancel', keys: ['Esc'] },
   { action: 'Undo / redo', keys: ['⌘Z', '⇧⌘Z'] },
-  { action: 'Pan', keys: ['Space drag', 'scroll'] },
+  { action: 'Pan', keys: ['drag', 'scroll'] },
   { action: 'Zoom', keys: ['⌘ scroll'] },
   { action: 'Fit diagram', keys: ['⇧1'] },
   { action: 'Shortcuts', keys: ['?'] },

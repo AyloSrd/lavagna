@@ -2,7 +2,7 @@
 // Shared chrome (bars, buttons, code pane) comes from ui/styles.ts.
 
 export const SEQ_CSS = `
-.lv-seq-stage { touch-action: none; user-select: none; }
+.lv-seq-stage { touch-action: none; user-select: none; cursor: grab; }
 .lv-seq-stage.lv-seq-panning, .lv-seq-stage.lv-seq-space { cursor: grab; }
 .lv-seq-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .lv-seq-world > svg { position: absolute; left: 0; top: 0; overflow: visible; }
