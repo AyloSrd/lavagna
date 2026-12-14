@@ -34,7 +34,7 @@ export const BLOCK_SNIPPETS: BlockSnippet[] = [
   },
   {
     key: 'canvas',
-    label: 'Canvas',
+    label: 'Canvas (deprecated)',
     detail: 'drawing — pick a blank page or an image',
     // An empty target means "no image yet" — the editor opens on the
     // blank-page / upload chooser and writes the file only once you choose.
