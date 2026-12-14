@@ -50,18 +50,23 @@ export function mediaLinkInsertions(text: string, names: readonly string[]): num
   return [...text.matchAll(link)].map((match) => (match.index ?? 0) + match[1].length);
 }
 
-/** Characters that can't be part of a file name in a link (as in unusedMedia). */
-const EDGE = `[\\s/\\\\()[\\]<>"'\`|?#=,;]`;
+/** The one prefix that exempts a mention: exactly `media/images/`, `/` possibly percent-encoded. */
+const IN_IMAGES = /media(?:\/|%2F)images(?:\/|%2F)$/;
 
 /**
- * The `names` that `text` still mentions other than right after `images/` —
- * as a whole word, in any spelling. Before a loose original goes, this catches
- * a link the rewrite did not reach (`../media/x.png`, prose).
+ * The `names` that `text` still mentions other than right after `media/images/`
+ * — in any spelling, not inside a longer word (letters, digits, `-`; a `_` or
+ * `.` around it still counts, as in `_x.png_` or `see x.png.`). Before a loose
+ * original goes, this catches what the rewrite did not reach (`../media/x.png`,
+ * prose). It errs towards keeping.
  */
 export function mentionedOutsideImages(text: string, names: readonly string[]): string[] {
-  return names.filter((name) =>
-    new RegExp(`(?<=^|${EDGE})(?<!images/)(?:${namePattern(name)})(?=$|${EDGE})`, 'iu').test(text),
-  );
+  return names.filter((name) => {
+    const mention = new RegExp(`(?:(?<![\\p{L}\\p{N}-])|(?<=%2F))(?:${namePattern(name)})(?![\\p{L}\\p{N}-])`, 'giu');
+    return [...text.matchAll(mention)].some(
+      (match) => !IN_IMAGES.test(text.slice(Math.max(0, (match.index ?? 0) - 20), match.index).replace(/%2f/g, '%2F')),
+    );
+  });
 }
 
 /** `text` with every link to one of `names` pointed into `media/images/`. */

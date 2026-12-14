@@ -55,9 +55,16 @@ suite('rewriteMediaLinks', () => {
 });
 
 suite('mentionedOutsideImages', () => {
-  test('a name right after images/ does not count; any other whole-word mention does', () => {
-    const names = ['a.png', 'b.png', 'c.png', 'd.png'];
-    const text = '![a](media/images/a.png) ![b](../media/b.png) see c.png ![d](media/images/dd.png)';
-    assert.deepStrictEqual(mentionedOutsideImages(text, names), ['b.png', 'c.png']);
+  test('any mention counts except one right after media/images/', () => {
+    const probes: [string, boolean][] = [
+      ['see x.png.', true], ['*x.png*', true], ['_x.png_', true], ['x.png:', true], ['!x.png', true],
+      ['~x.png~', true], ['{x.png}', true], ['&x.png', true], ['50%x.png', true], ['media%2Fx.png', true],
+      ['![a](../media/x.png)', true], ['../images/x.png', true], ['docs/images/x.png', true], ['media/Images/x.png', true],
+      ['media/X\\.png', true], ['media/images/x.png', false], ['.lavagna/media/images/X.PNG', false],
+      ['media%2Fimages%2fx.png', false], ['media/images/ax.png', false], ['max.png', false], ['x.png-old', false],
+    ];
+    for (const [text, mentioned] of probes) {
+      assert.deepStrictEqual(mentionedOutsideImages(text, ['x.png']), mentioned ? ['x.png'] : [], text);
+    }
   });
 });
