@@ -3,6 +3,7 @@ import { suite, test } from 'vitest';
 import {
   CARDINALITIES,
   isErDiagram,
+  mermaidEditorFor,
   parseEr,
   removeEntities,
   renameEntity,
@@ -41,8 +42,8 @@ suite('parseEr ↔ toEr — round trip', () => {
     assert.strictEqual('comment' in er.entities[1].attributes[0], false);
   });
 
-  test('loose spacing, quoted one-word labels, split blocks and comments normalise once, then stay stable', () => {
-    const src = 'erDiagram\n%% a note\nA||--|{B:"has"\nA {}\nB {\n  int  id   FK ,PK\n}\nB {\n  string x "c"\n}';
+  test('loose spacing, quoted one-word labels and split blocks normalise once, then stay stable', () => {
+    const src = 'erDiagram\nA||--|{B:"has"\nA {}\nB {\n  int  id   FK ,PK\n}\nB {\n  string x "c"\n}';
     const once = toEr(parseEr(src)!);
     assert.strictEqual(once, 'erDiagram\n  A ||--|{ B : has\n  B {\n    int id PK, FK\n    string x "c"\n  }');
     assert.strictEqual(toEr(parseEr(once)!), once);
@@ -54,6 +55,22 @@ suite('parseEr ↔ toEr — round trip', () => {
     assert.strictEqual(toEr(er), 'erDiagram\n  A ||--|| B : ""');
     er.relationships[0].label = 'say "hi"\nthere';
     assert.strictEqual(toEr(er), `erDiagram\n  A ||--|| B : "say 'hi' there"`);
+  });
+
+  test('backticks, braces, colons and %% in labels and comments stay on their line', () => {
+    const er = parseEr('erDiagram\n  A ||--|| B : x\n  A {\n    string id "c"\n  }')!;
+    er.relationships[0].label = 'a`b } c: %% d';
+    er.entities[0].attributes[0].comment = '} %% x: `y`';
+    const text = toEr(er);
+    assert.deepStrictEqual(text.split('\n'), [
+      'erDiagram',
+      '  A ||--|| B : "a`b } c: %% d"',
+      '  A {',
+      '    string id "} %% x: `y`"',
+      '  }',
+    ]);
+    assert.deepStrictEqual(parseEr(text), er);
+    assert.strictEqual(toIdent('a`b}:%%c', 'X'), 'abc');
   });
 
   test('an empty fence is an empty, editable diagram', () => {
@@ -104,10 +121,17 @@ suite('parseEr — outside the subset falls back to read-only', () => {
     ['two-word bare label', 'A ||--o{ B : two words'],
     ['accTitle', 'accTitle: Orders'],
     ['unknown statement', 'A -> B'],
+    ['%% comment (an edit would drop it)', '%% note'],
+    ['%% directive', '%%{init: {"theme": "dark"}}%%'],
   ];
   for (const [name, line] of cases) {
     test(name, () => assert.strictEqual(parseEr(`erDiagram\n  ${line}`), null));
   }
+
+  test('a %% comment before the header or inside a block is refused too', () => {
+    assert.strictEqual(parseEr('%% note\nerDiagram\n  A'), null);
+    assert.strictEqual(parseEr('erDiagram\n  A {\n    %% note\n    string id\n  }'), null);
+  });
 
   test('malformed: no header, other diagram, unclosed or stray braces, bad attributes', () => {
     assert.strictEqual(parseEr('A ||--o{ B : x'), null);
@@ -129,6 +153,15 @@ suite('ER helpers', () => {
     assert.strictEqual(isErDiagram('%% c\n\nerDiagram\n  A'), true);
     assert.strictEqual(isErDiagram('flowchart TD\n  erDiagram'), false);
     assert.strictEqual(isErDiagram(''), false);
+  });
+
+  test('mermaidEditorFor routes each diagram type to its editor', () => {
+    assert.strictEqual(mermaidEditorFor('erDiagram\n  A ||--o{ B : x'), 'er');
+    assert.strictEqual(mermaidEditorFor('%% c\nerDiagram\n  A'), 'er'); // the ER editor then opens read-only
+    assert.strictEqual(mermaidEditorFor('sequenceDiagram\n  A->>B: x'), 'sequence');
+    assert.strictEqual(mermaidEditorFor('flowchart TD\n  a --> b'), 'flow');
+    assert.strictEqual(mermaidEditorFor(''), 'flow');
+    assert.strictEqual(mermaidEditorFor('classDiagram\n  A <|-- B'), 'flow'); // the flowchart editor's read-only fallback
   });
 
   test('toIdent keeps names valid', () => {

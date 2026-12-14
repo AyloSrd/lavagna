@@ -112,7 +112,8 @@ editor, so leave them out unless the diagram needs them:
   `destroy`, `rect`, `style`, `classDef`, `accTitle`, `accDescr`;
 - ER diagrams: anything outside the grammar above, such as `direction`,
   aliases `a["Alias"]`, quoted entity names, word cardinalities
-  (`one or more`), `classDef`, `class`, `style`, `:::`.
+  (`one or more`), `classDef`, `class`, `style`, `:::`, and `%%` comment
+  lines.
 
 ### File references
 

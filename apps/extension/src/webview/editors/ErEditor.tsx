@@ -18,6 +18,7 @@ import {
 import type { EditorProps } from '../BlockEditorApp';
 import type { FlowData } from '../format/mermaid';
 import {
+  clean,
   EMPTY_ER,
   ErData,
   ErEntity,
@@ -291,7 +292,7 @@ function ErWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
       startEdgeEdit: (id) => { setEditingName(null); setEditingEdge(id); },
       commitEdgeLabel: (id, text) => {
         setEditingEdge(null);
-        patchRel(id, { label: text.trim() });
+        patchRel(id, { label: clean(text) });
       },
       patchRel,
       removeRel: (id) => {

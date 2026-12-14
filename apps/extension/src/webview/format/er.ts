@@ -4,14 +4,17 @@
 // (whitespace and attribute-block layout aside); anything else — `direction`,
 // entity aliases `a["Alias"]`, `classDef` / `style` / `:::`, word cardinalities
 // (`one or more`), quoted entity names, unknown lines — returns null so the
-// block opens read-only instead of being silently rewritten. `%%` comment lines
-// are skipped, as in the flowchart and sequence parsers.
+// block opens read-only instead of being silently rewritten. That includes
+// `%%` comment lines: the model has nowhere to keep them, so an edit would
+// drop them.
 //
 //   erDiagram
 //     A ||--o{ B : label            cardinality · `--` identifying / `..` not · label (word or "quoted")
 //     A {                           attribute block (or `A {}`), or a bare `A` line
 //       type name PK, FK "comment"  keys and comment optional
 //     }
+
+import { mermaidKindOf } from './sequence';
 
 export type Cardinality = 'zeroOrOne' | 'exactlyOne' | 'zeroOrMore' | 'oneOrMore';
 export type ErKey = 'PK' | 'FK' | 'UK';
@@ -100,8 +103,11 @@ export function parseEr(text: string): ErData | null {
 
   for (const raw of text.split('\n')) {
     const line = raw.trim();
-    if (!line || line.startsWith('%%')) {
+    if (!line) {
       continue;
+    }
+    if (line.startsWith('%%')) {
+      return null; // a comment would be lost on the first edit
     }
     if (!sawHeader) {
       if (line !== 'erDiagram') {
@@ -167,7 +173,7 @@ export function parseEr(text: string): ErData | null {
 }
 
 /** Text safe inside a mermaid quoted string: no `"`, one line. */
-function clean(text: string): string {
+export function clean(text: string): string {
   return text.replace(/"/g, "'").replace(/\s+/g, ' ').trim();
 }
 
@@ -231,4 +237,9 @@ export function removeEntities(data: ErData, names: string[]): ErData {
     entities: data.entities.filter((e) => !names.includes(e.name)),
     relationships: data.relationships.filter((r) => !names.includes(r.from) && !names.includes(r.to)),
   };
+}
+
+/** Which visual editor a mermaid fence opens in. */
+export function mermaidEditorFor(text: string): 'er' | 'sequence' | 'flow' {
+  return isErDiagram(text) ? 'er' : mermaidKindOf(text) === 'sequence' ? 'sequence' : 'flow';
 }
