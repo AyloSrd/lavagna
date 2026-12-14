@@ -3,7 +3,7 @@
 
 export const SEQ_CSS = `
 .lv-seq-stage { touch-action: none; user-select: none; cursor: grab; }
-.lv-seq-stage.lv-seq-panning, .lv-seq-stage.lv-seq-space { cursor: grab; }
+.lv-seq-stage :is(.lv-ctx, .lv-pop, .lv-zoom) { cursor: default; }
 .lv-seq-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .lv-seq-world > svg { position: absolute; left: 0; top: 0; overflow: visible; }
 .lv-seq-hover { pointer-events: none; }

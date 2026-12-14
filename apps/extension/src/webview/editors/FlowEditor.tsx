@@ -59,7 +59,7 @@ const SHORTCUTS = [
   { action: 'Multi-select', keys: ['⇧ click', '⇧ drag'] },
   { action: 'Nudge', keys: ['←↑→↓'] },
   { action: 'Undo / redo', keys: ['⌘Z', '⇧⌘Z'] },
-  { action: 'Pan', keys: ['drag', 'scroll'] },
+  { action: 'Pan', keys: ['drag', 'Space drag', 'scroll'] },
   { action: 'Zoom', keys: ['⌘ scroll'] },
   { action: 'Zoom to fit', keys: ['⇧1'] },
   { action: 'Deselect', keys: ['Esc'] },
