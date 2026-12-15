@@ -3,12 +3,12 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { ExcalidrawStorePort } from '../application/ports/ExcalidrawStorePort';
 import { MediaPort } from '../application/ports/MediaPort';
-import { openScene, saveScene, SceneFile } from '../application/usecases/excalidraw';
-import { isFileId, MAX_FILE_BYTES, relativeLink, sanitizeScene } from '../domain/excalidraw/scene';
+import { openScene, saveScene, SceneFile, SceneSession } from '../application/usecases/excalidraw';
+import { relativeLink, sanitizeScene } from '../domain/excalidraw/scene';
 import { sniffImageType } from '../domain/media/imageType';
 import { log } from '../infrastructure/logging/log';
-import { ExcalidrawFileData, ExcalidrawTheme, ExcalidrawToHost, HostToExcalidraw } from '../shared/messages';
-import { MAX_IMAGE_BASE64_CHARS } from './webviewMessages';
+import { ExcalidrawTheme, ExcalidrawToHost, HostToExcalidraw } from '../shared/messages';
+import { decodeFile, offsetAt, parseExcalidrawMessage } from './excalidrawMessages';
 
 export interface ExcalidrawDeps {
   extensionUri: vscode.Uri;
@@ -23,9 +23,6 @@ interface BoardCursor {
   line: number;
   character: number;
 }
-
-const MAX_DATA_URL_CHARS = Math.ceil(MAX_FILE_BYTES / 3) * 4 + 64;
-const MAX_FILES_PER_SAVE = 1_000;
 
 /**
  * Singleton panel hosting the workspace's one Excalidraw scene, same pattern
@@ -45,10 +42,8 @@ export class ExcalidrawPanel {
   private readonly _panel: vscode.WebviewPanel;
   private readonly _disposables: vscode.Disposable[] = [];
   private _disposed = false;
-  /** The scene text on disk, so an unchanged save is skipped. */
-  private _lastText: string | null = null;
-  /** Set when the scene on disk could not be loaded: it is then never overwritten. */
-  private _readOnly = false;
+  /** The scene on disk as this panel knows it; read-only when it could not be loaded. */
+  private _session: SceneSession = { text: null, readOnly: true };
 
   static open(deps: ExcalidrawDeps): void {
     if (ExcalidrawPanel._current) {
@@ -121,8 +116,7 @@ export class ExcalidrawPanel {
         const opened = await openScene(this._deps.store).catch((error: Error) => ({
           scene: null, files: [], text: null, problem: error.message,
         }));
-        this._lastText = opened.text;
-        this._readOnly = opened.problem !== undefined;
+        this._session = { text: opened.text, readOnly: opened.problem !== undefined };
         this._post({
           type: 'excalidraw.init',
           scene: opened.scene,
@@ -132,7 +126,7 @@ export class ExcalidrawPanel {
             dataURL: `data:${f.mimeType};base64,${Buffer.from(f.bytes).toString('base64')}`,
           })),
           theme: themeKind(),
-          readOnly: this._readOnly,
+          readOnly: this._session.readOnly,
         });
         if (opened.problem) {
           void vscode.window.showWarningMessage(
@@ -142,16 +136,25 @@ export class ExcalidrawPanel {
         return;
       }
       case 'excalidraw.save': {
+        // Every save is answered, so the page knows which images to send again.
+        const decoded = msg.files.map((f) => ({ id: f.id, file: decodeFile(f) }));
+        const files = decoded.map((d) => d.file).filter((f): f is SceneFile => f !== null);
+        const undecodable = decoded.filter((d) => d.file === null).map((d) => d.id);
         const scene = sanitizeScene(msg.scene);
-        if (this._readOnly || !scene) {
+        if (!scene) {
+          this._post({ type: 'excalidraw.saved', refused: msg.files.map((f) => f.id), failed: [], error: 'not a scene' });
           return;
         }
-        const files = msg.files.map(decodeFile).filter((f): f is SceneFile => f !== null);
-        const saved = await saveScene(this._deps.store, scene, files, this._lastText);
-        this._lastText = saved.text;
-        const refused = saved.refused + msg.files.length - files.length;
-        if (refused > 0) {
-          this._toast(`${refused} image(s) not saved: not a PNG, JPEG, GIF, WebP, BMP or SVG under 4 MB`);
+        try {
+          const saved = await saveScene(this._deps.store, this._session, scene, files);
+          this._session = { ...this._session, text: saved.text };
+          if (saved.error) {
+            log(`excalidraw: image not written: ${saved.error}`);
+          }
+          this._post({ type: 'excalidraw.saved', refused: [...undecodable, ...saved.refused], failed: saved.failed, error: saved.error });
+        } catch (error) {
+          log(`excalidraw: scene not written: ${(error as Error).message}`);
+          this._post({ type: 'excalidraw.saved', refused: undecodable, failed: files.map((f) => f.id), error: (error as Error).message });
         }
         return;
       }
@@ -200,13 +203,14 @@ export class ExcalidrawPanel {
     const assets = `${webview.asWebviewUri(vscode.Uri.joinPath(media, 'excalidraw-assets')).toString()}/`;
     const nonce = crypto.randomBytes(16).toString('base64');
     // As strict as the block editor's. Fonts are self-hosted (Excalidraw's CDN
-    // fallback is blocked here); `blob:` images are Excalidraw's resize on
-    // insert. No connect-src, so nothing in the page can reach the network.
+    // fallback is blocked here). Images arrive as `data:` URLs; `blob:` ones are
+    // Excalidraw's resize on insert. No connect-src, so nothing in the page can
+    // reach the network.
     const csp = [
       "default-src 'none'",
       `script-src 'nonce-${nonce}'`,
       "style-src 'unsafe-inline'",
-      `img-src ${webview.cspSource} data: blob:`,
+      'img-src data: blob:',
       `font-src ${webview.cspSource}`,
       "form-action 'none'",
       "base-uri 'none'",
@@ -231,52 +235,4 @@ export class ExcalidrawPanel {
 function themeKind(): ExcalidrawTheme {
   const kind = vscode.window.activeColorTheme.kind;
   return kind === vscode.ColorThemeKind.Dark || kind === vscode.ColorThemeKind.HighContrast ? 'dark' : 'light';
-}
-
-/** The offset of `line`:`character` in `text`, clamped to the line's end (the board may have changed). */
-function offsetAt(text: string, line: number, character: number): number {
-  let start = 0;
-  for (let i = 0; i < line; i++) {
-    const next = text.indexOf('\n', start);
-    if (next < 0) {
-      return text.length;
-    }
-    start = next + 1;
-  }
-  const end = text.indexOf('\n', start);
-  return Math.min(start + character, end < 0 ? text.length : end);
-}
-
-/** An image the page sent, as bytes; null when its data URL is not of the declared type. */
-function decodeFile(file: ExcalidrawFileData): SceneFile | null {
-  const prefix = `data:${file.mimeType};base64,`;
-  if (!file.dataURL.startsWith(prefix)) {
-    return null;
-  }
-  return { id: file.id, mimeType: file.mimeType, bytes: new Uint8Array(Buffer.from(file.dataURL.slice(prefix.length), 'base64')) };
-}
-
-/** Narrow an untrusted message from the page; scene contents are checked by `sanitizeScene`. */
-export function parseExcalidrawMessage(raw: unknown): ExcalidrawToHost | null {
-  const o = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-  if (o.type === 'excalidraw.ready') {
-    return { type: 'excalidraw.ready' };
-  }
-  if (o.type === 'excalidraw.addPng') {
-    const data = o.dataBase64;
-    return typeof data === 'string' && data.length > 0 && data.length <= MAX_IMAGE_BASE64_CHARS
-      ? { type: 'excalidraw.addPng', dataBase64: data }
-      : null;
-  }
-  const scene = o.scene as Record<string, unknown> | null | undefined;
-  if (o.type !== 'excalidraw.save' || typeof scene !== 'object' || scene === null || !Array.isArray(scene.elements) || !Array.isArray(o.files)) {
-    return null;
-  }
-  const files = (o.files as unknown[]).slice(0, MAX_FILES_PER_SAVE).filter((f): f is ExcalidrawFileData => {
-    const x = (typeof f === 'object' && f !== null ? f : {}) as Record<string, unknown>;
-    return isFileId(x.id) && typeof x.mimeType === 'string' && x.mimeType.length <= 64 &&
-      typeof x.dataURL === 'string' && x.dataURL.length <= MAX_DATA_URL_CHARS;
-  });
-  const appState = typeof scene.appState === 'object' && scene.appState !== null ? scene.appState : {};
-  return { type: 'excalidraw.save', scene: { elements: scene.elements, appState: appState as Record<string, unknown> }, files };
 }

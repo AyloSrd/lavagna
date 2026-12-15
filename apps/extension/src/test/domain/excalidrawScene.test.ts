@@ -51,7 +51,7 @@ suite('sanitizeScene', () => {
         'not an element',
         { id: 'no type' },
       ],
-      appState: { viewBackgroundColor: '#fff', gridSize: 20, openDialog: { name: 'ttd' }, scrollX: Infinity },
+      appState: { viewBackgroundColor: '#fff', gridSize: 20, openDialog: { name: 'ttd' }, scrollX: 10, scrollY: 5, zoom: { value: 2 } },
     };
     const scene = sanitizeScene(crafted);
     assert.deepStrictEqual(scene, {
@@ -131,12 +131,30 @@ suite('openScene / saveScene', () => {
     const m = memoryStore(null);
     const scene = { elements: [image(ID)], appState: {} };
     const file = { id: ID, mimeType: 'image/png', bytes: PNG };
-    const first = await saveScene(m.store, scene, [file, { ...file, id: 'bad', bytes: new Uint8Array([1]) }], null);
-    assert.strictEqual(first.refused, 1);
+    const first = await saveScene(m.store, { text: null, readOnly: false }, scene, [file, { ...file, id: 'bad', bytes: new Uint8Array([1]) }]);
+    assert.deepStrictEqual([first.refused, first.failed], [['bad'], []]);
     assert.deepStrictEqual(m.written, [`${ID}.png`]);
     m.store.writeScene = async () => assert.fail('an unchanged scene was rewritten');
-    await saveScene(m.store, scene, [file], first.text);
+    await saveScene(m.store, { text: first.text, readOnly: false }, scene, [file]);
     assert.deepStrictEqual(m.written, [`${ID}.png`]);
+  });
+
+  test('a failed image write is reported for a retry; the scene is still written', async () => {
+    const m = memoryStore(null);
+    m.store.writeFileOnce = async () => { throw new Error('disk full'); };
+    const scene = { elements: [image(ID)], appState: {} };
+    const saved = await saveScene(m.store, { text: null, readOnly: false }, scene, [{ id: ID, mimeType: 'image/png', bytes: PNG }]);
+    assert.deepStrictEqual([saved.failed, saved.refused, saved.error], [[ID], [], 'disk full']);
+    assert.strictEqual(m.scene(), saved.text);
+  });
+
+  test('a read-only session writes nothing', async () => {
+    const m = memoryStore('kept as is');
+    const fail = async () => assert.fail('a read-only scene was written');
+    Object.assign(m.store, { writeScene: fail, writeFileOnce: fail, trashFile: fail });
+    const saved = await saveScene(m.store, { text: null, readOnly: true }, { elements: [], appState: {} }, [{ id: ID, mimeType: 'image/png', bytes: PNG }]);
+    assert.deepStrictEqual(saved, { text: null, refused: [], failed: [ID] });
+    assert.strictEqual(m.scene(), 'kept as is');
   });
 });
 
@@ -147,5 +165,13 @@ suite('relativeLink', () => {
     assert.strictEqual(relativeLink('top.lavagna.md', '.lavagna/media/images/a.png'), '.lavagna/media/images/a.png');
     assert.strictEqual(relativeLink('my notes (1)/x.lavagna.md', 'my notes (1)/b c.png'), 'b%20c.png');
     assert.strictEqual(relativeLink('a/b/x.lavagna.md', 'a/c/d.png'), '../c/d.png');
+  });
+
+  test('characters that would break or redirect the link are percent-encoded', () => {
+    assert.strictEqual(
+      relativeLink('x.lavagna.md', 'a #1?/[b] (c) 50%/d#e?f[g]h (i) 9%.png'),
+      'a%20%231%3F/%5Bb%5D%20%28c%29%2050%25/d%23e%3Ff%5Bg%5Dh%20%28i%29%209%25.png',
+    );
+    assert.strictEqual(relativeLink('q?/[b]/x.lavagna.md', 'q?/m/a.png'), '../m/a.png');
   });
 });

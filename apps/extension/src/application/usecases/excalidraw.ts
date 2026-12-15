@@ -76,31 +76,61 @@ export function isAcceptableImage(bytes: Uint8Array, mimeType: string): boolean 
   return type !== null && fileNameFor('x', mimeType) === `x.${type}`;
 }
 
+/** What a panel knows about the scene on disk. */
+export interface SceneSession {
+  /** The scene text on disk, so an unchanged save is skipped. */
+  text: string | null;
+  /** The scene on disk could not be loaded: it is never overwritten. */
+  readOnly: boolean;
+}
+
+export interface SaveResult {
+  /** The scene text now on disk. */
+  text: string | null;
+  /** Images that are not an image of their type, or too large: sending them again will not help. */
+  refused: string[];
+  /** Images whose write failed: the page sends them again with its next save. */
+  failed: string[];
+  /** Why the first of `failed` was not written. */
+  error?: string;
+}
+
 /**
- * Write the images not stored yet, then the scene (unless its text equals
- * `previous`). Returns the scene text now on disk and how many images were refused.
+ * Write the images not stored yet, then the scene (unless its text equals the
+ * session's). A read-only session writes nothing. A failed scene write throws;
+ * a failed image write is reported in `failed` and the scene is still written.
  */
 export async function saveScene(
   store: ExcalidrawStorePort,
+  session: SceneSession,
   scene: StoredScene,
   files: readonly SceneFile[],
-  previous: string | null,
-): Promise<{ text: string; refused: number }> {
-  let refused = 0;
+): Promise<SaveResult> {
+  if (session.readOnly) {
+    return { text: session.text, refused: [], failed: files.map((f) => f.id) };
+  }
+  const refused: string[] = [];
+  const failed: string[] = [];
+  let error: string | undefined;
   for (const file of files) {
     const name = fileNameFor(file.id, file.mimeType);
     if (!name || !isAcceptableImage(file.bytes, file.mimeType)) {
-      refused++;
+      refused.push(file.id);
       continue;
     }
-    await store.writeFileOnce(name, file.bytes);
+    try {
+      await store.writeFileOnce(name, file.bytes);
+    } catch (e) {
+      failed.push(file.id);
+      error ??= (e as Error).message;
+    }
   }
   const text = sceneText(scene);
   if (text.length > MAX_SCENE_CHARS) {
     throw new Error('the Excalidraw scene is too large to save');
   }
-  if (text !== previous) {
+  if (text !== session.text) {
     await store.writeScene(text);
   }
-  return { text, refused };
+  return { text, refused, failed, error };
 }

@@ -15,8 +15,8 @@ interface Props {
 }
 
 const SAVE_DEBOUNCE_MS = 1000;
-/** The appState worth keeping; the host keeps only these keys, too. */
-const KEPT_APP_STATE = ['viewBackgroundColor', 'gridSize', 'gridStep', 'gridModeEnabled', 'scrollX', 'scrollY'] as const;
+/** The appState worth keeping (not scroll or zoom); the host keeps only these keys, too. */
+const KEPT_APP_STATE = ['viewBackgroundColor', 'gridSize', 'gridStep', 'gridModeEnabled'] as const;
 
 const sceneOf = (elements: readonly ExcalidrawElement[], appState: AppState) => ({
   elements: elements.filter((e) => !e.isDeleted) as unknown as Record<string, unknown>[],
@@ -35,8 +35,10 @@ function blobToBase64(blob: Blob): Promise<string> {
 export function ExcalidrawApp({ init, post, subscribe }: Props) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [theme, setTheme] = useState(init.theme);
-  /** Images the host already has: each is sent once. */
+  /** Images the host has, or is writing: each is sent once, again only if its write failed. */
   const sent = useRef(new Set(init.files.map((f) => f.id)));
+  /** Problems already shown, so a retry that fails again does not repeat the toast. */
+  const warned = useRef(new Set<string>());
   /** The last scene saved (or the one loaded), to skip unchanged saves. */
   const lastKey = useRef<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -55,7 +57,8 @@ export function ExcalidrawApp({ init, post, subscribe }: Props) {
     for (const f of init.files) {
       files[f.id] = { id: f.id as never, mimeType: f.mimeType as never, dataURL: f.dataURL as never, created: Date.now() };
     }
-    return { elements: restored.elements, appState: restored.appState, files };
+    // Scroll is not stored: open on the drawing.
+    return { elements: restored.elements, appState: restored.appState, files, scrollToContent: true };
   }, [init]);
 
   useEffect(() => {
@@ -66,6 +69,8 @@ export function ExcalidrawApp({ init, post, subscribe }: Props) {
         api?.setToast({ message: msg.message, duration: 3000 });
       } else if (msg.type === 'excalidraw.flush') {
         flush();
+      } else if (msg.type === 'excalidraw.saved') {
+        onSaved(msg);
       }
     });
   }, [api, subscribe]);
@@ -108,6 +113,23 @@ export function ExcalidrawApp({ init, post, subscribe }: Props) {
     fresh.forEach((f) => sent.current.add(f.id));
     post({ type: 'excalidraw.save', scene, files: fresh.map((f) => ({ id: f.id, mimeType: f.mimeType, dataURL: f.dataURL })) });
   };
+
+  function onSaved({ refused, failed, error }: Extract<HostToExcalidraw, { type: 'excalidraw.saved' }>) {
+    if (failed.length > 0 || error) {
+      // Not on disk: send these again, and do not take the scene as saved.
+      failed.forEach((id) => sent.current.delete(id));
+      lastKey.current = '';
+    }
+    const fresh = [...refused, ...failed, ...(error ? [error] : [])].filter((key) => !warned.current.has(key));
+    if (fresh.length === 0) {
+      return;
+    }
+    fresh.forEach((key) => warned.current.add(key));
+    const message = failed.length > 0 || (error && refused.length === 0)
+      ? `Not saved${error ? ` (${error})` : ''}: retrying with the next change`
+      : `${refused.length} image(s) not saved: not a PNG, JPEG, GIF, WebP, BMP or SVG under 4 MB`;
+    api?.setToast({ message, duration: 5000 });
+  }
 
   function flush() {
     window.clearTimeout(timer.current);

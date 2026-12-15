@@ -135,7 +135,10 @@ export type HostToExcalidraw =
   | { type: 'excalidraw.theme'; theme: ExcalidrawTheme }
   | { type: 'excalidraw.toast'; message: string }
   // Save the change the debounce still holds, now (the panel is being hidden).
-  | { type: 'excalidraw.flush' };
+  | { type: 'excalidraw.flush' }
+  // Answer to every `excalidraw.save`: `failed` images are sent again with the
+  // next save, `refused` ones are not (they are not an image under 4 MB).
+  | { type: 'excalidraw.saved'; refused: string[]; failed: string[]; error?: string };
 
 export type ExcalidrawToHost =
   | { type: 'excalidraw.ready' }

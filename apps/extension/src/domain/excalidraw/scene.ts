@@ -21,14 +21,15 @@ export const MAX_FILE_BYTES = 4 * 1024 * 1024;
 
 /** Element types never restored: they render third-party or stored HTML in an iframe. */
 const DROPPED_TYPES = new Set(['iframe', 'embeddable']);
-/** The appState kept on disk: the look of the board, not the session. */
+/**
+ * The appState kept on disk: the look of the board, not the session. Scroll
+ * and zoom stay out, so panning does not rewrite the file (or the git diff).
+ */
 const KEPT_APP_STATE: Record<string, 'string' | 'number' | 'boolean'> = {
   viewBackgroundColor: 'string',
   gridSize: 'number',
   gridStep: 'number',
   gridModeEnabled: 'boolean',
-  scrollX: 'number',
-  scrollY: 'number',
 };
 
 /** Image formats a scene file may hold, by MIME type. */
@@ -131,11 +132,15 @@ export function unreferencedFiles(names: readonly string[], live: ReadonlySet<st
   });
 }
 
+/** Characters a link target cannot hold as is: they end `(…)`, start a fragment or query, or read as escapes. */
+const LINK_ESCAPES: Record<string, string> = {
+  '%': '%25', ' ': '%20', '(': '%28', ')': '%29', '#': '%23', '?': '%3F', '[': '%5B', ']': '%5D',
+};
+
 /**
  * The markdown link target from a board to a file, both workspace-relative
  * with `/`: `notes/a.lavagna.md` → `.lavagna/media/images/x.png` gives
- * `../.lavagna/media/images/x.png`. Spaces and parentheses are encoded so the
- * target cannot end the `(…)` early.
+ * `../.lavagna/media/images/x.png`, with LINK_ESCAPES percent-encoded.
  */
 export function relativeLink(boardPath: string, targetPath: string): string {
   const from = boardPath.split('/').slice(0, -1);
@@ -146,7 +151,5 @@ export function relativeLink(boardPath: string, targetPath: string): string {
   }
   return [...from.slice(common).map(() => '..'), ...to.slice(common)]
     .join('/')
-    .replace(/ /g, '%20')
-    .replace(/\(/g, '%28')
-    .replace(/\)/g, '%29');
+    .replace(/[% ()#?[\]]/g, (c) => LINK_ESCAPES[c]);
 }
