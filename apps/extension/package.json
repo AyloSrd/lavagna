@@ -24,7 +24,20 @@
     "notes",
     "outliner",
     "whiteboard",
-    "blackboard"
+    "blackboard",
+    "spec",
+    "docs",
+    "documentation",
+    "specifications",
+    "spec writing",
+    "prompt structuring",
+    "prompt engineering",
+    "planning",
+    "plan",
+    "mind map",
+    "requirements",
+    "design doc",
+    "brainstorming"
   ],
   "engines": {
     "vscode": "^1.105.0"
