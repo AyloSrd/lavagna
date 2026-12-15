@@ -103,3 +103,46 @@ export type WebviewToHost =
   | { type: 'canvas.insertImage'; token: string; requestId: string; source: CanvasInsertSource }
   // `token` so the host can drop stragglers, like every other webview message.
   | { type: 'clipboard.write'; token: string; text: string; label?: string };
+
+// --- Excalidraw panel ---------------------------------------------------------
+// A second webview (ExcalidrawPanel) with its own protocol: one scene per
+// workspace. The host owns the disk; the page owns the drawing.
+
+/** An image in the scene, as Excalidraw holds it (a `data:` URL). */
+export interface ExcalidrawFileData {
+  id: string;
+  mimeType: string;
+  dataURL: string;
+}
+
+export interface ExcalidrawSceneData {
+  elements: Record<string, unknown>[];
+  appState: Record<string, unknown>;
+}
+
+export type ExcalidrawTheme = 'light' | 'dark';
+
+export type HostToExcalidraw =
+  // Answer to `excalidraw.ready`. `scene` is null for a new scene. `readOnly`
+  // when the scene on disk could not be loaded: it must not be overwritten.
+  | {
+      type: 'excalidraw.init';
+      scene: ExcalidrawSceneData | null;
+      files: ExcalidrawFileData[];
+      theme: ExcalidrawTheme;
+      readOnly: boolean;
+    }
+  | { type: 'excalidraw.theme'; theme: ExcalidrawTheme }
+  | { type: 'excalidraw.toast'; message: string }
+  // Save the change the debounce still holds, now (the panel is being hidden).
+  | { type: 'excalidraw.flush' }
+  // Answer to every `excalidraw.save`: `failed` images are sent again with the
+  // next save, `refused` ones are not (they are not an image under 4 MB).
+  | { type: 'excalidraw.saved'; refused: string[]; failed: string[]; error?: string };
+
+export type ExcalidrawToHost =
+  | { type: 'excalidraw.ready' }
+  // Debounced autosave. `files` holds only images not sent before.
+  | { type: 'excalidraw.save'; scene: ExcalidrawSceneData; files: ExcalidrawFileData[] }
+  // "Add to lavagna as png": the selection, exported at scale 2.
+  | { type: 'excalidraw.addPng'; dataBase64: string };

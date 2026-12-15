@@ -47,6 +47,12 @@ export const BLOCK_SNIPPETS: BlockSnippet[] = [
     body: '![${1:canvas}]()\n',
   },
   {
+    key: 'excalidraw',
+    label: 'Excalidraw (new)',
+    detail: 'the workspace drawing — "Add to lavagna as png" links a selection here',
+    command: 'lavagna.openExcalidraw',
+  },
+  {
     key: 'table',
     label: 'Table',
     detail: 'GFM pipe table — editable as a grid',

@@ -31,7 +31,8 @@ export interface MediaPort {
 
   /**
    * Insert `text` at the offsets `plan` gives for the board's current text (an
-   * open editor's included) and save it — unless it is `dirty` with the user's edits.
+   * open editor's included), its line breaks in the board's EOL, and save it —
+   * unless it is `dirty` with the user's edits.
    */
   insertInBoard(board: Board, text: string, plan: (current: string) => number[]): Promise<{ inserted: number; dirty: boolean }>;
 }

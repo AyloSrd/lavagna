@@ -13,6 +13,10 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const extDir = join(root, 'apps', 'extension');
 
+// The OFL text, without the Noto copyright line packages/brand/OFL.txt starts with.
+const brandOfl = readFileSync(join(root, 'packages', 'brand', 'OFL.txt'), 'utf8');
+const OFL = brandOfl.slice(brandOfl.indexOf('-----')).trim();
+
 // Content assets and code vendored inside an npm package are not packages
 // themselves, so `pnpm licenses list` can never see them. This block is
 // hand-written and appended verbatim on every run, so the attribution survives
@@ -62,6 +66,13 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 \`\`\`
 
+## harfbuzzjs and fonteditor-core
+
+https://github.com/harfbuzz/harfbuzzjs (MIT) and
+https://github.com/kekee000/fonteditor-core (MIT). \`@excalidraw/excalidraw\`
+inlines both, with their licence headers, for its font subsetting; they are
+part of \`media/excalidraw.js\`.
+
 ---
 
 # Assets
@@ -107,6 +118,60 @@ attaches to these files and the Reserved Font Name "Noto" is not used for
 them; the attribution is given because it is owed in courtesy, and the full
 licence text is committed at \`packages/brand/OFL.txt\` in the source
 repository.
+
+## Excalidraw fonts
+
+\`media/excalidraw-assets/fonts/\` is copied from \`@excalidraw/excalidraw\`
+(\`dist/prod/fonts\`), which self-hosts them for the Excalidraw panel. The
+copyright lines are those in each font file. Xiaolai and Liberation Sans are
+not shipped.
+
+- Assistant — Copyright 2020 The Assistant Project Authors
+  (https://github.com/hafontia/Assistant); Copyright 2010 The Source Sans Pro
+  Authors, with Reserved Font Name 'Source'. SIL OFL 1.1.
+- Cascadia Code — Copyright (c) 2019 - Present, Microsoft Corporation, with
+  Reserved Font Name Cascadia Code. SIL OFL 1.1.
+- Lilita One — Copyright (c) 2011 Juan Montoreano, with Reserved Font Names
+  "Lilita One". SIL OFL 1.1.
+- Nunito — Copyright 2014 The Nunito Project Authors
+  (https://github.com/googlefonts/nunito). SIL OFL 1.1.
+- Virgil — Copyright (c) 2011 by Your Own Font Foundry
+  (https://github.com/excalidraw/virgil). SIL OFL 1.1.
+- Excalifont — Copyright (c) 2024 by Excalidraw. SIL OFL 1.1, as stated on
+  Excalidraw's Excalifont page (https://plus.excalidraw.com/excalifont).
+- Comic Shanns — MIT, below.
+
+\`\`\`
+${OFL}
+\`\`\`
+
+\`\`\`
+MIT License
+
+Copyright (c) 2018 Shannon Miwa
+Copyright (c) 2023 Jesus Gonzalez
+Copyright (c) 2023 Rodrigo Batista de Moraes
+Copyright (c) 2024 Fini Jastrow
+Copyright (c) 2024 Kyle Beechly
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+\`\`\`
 `;
 
 // `pnpm` is `pnpm.cmd` on Windows, and execFile does not consult PATHEXT.
@@ -142,7 +207,7 @@ function licenseText(dir) {
 let out = `# Third-party notices
 
 Lavagna bundles the following open-source packages into its published
-extension (\`dist/extension.js\` and \`media/webview.js\`). Each is used under
+extension (\`dist/extension.js\`, \`media/webview.js\` and \`media/excalidraw.js\`). Each is used under
 the licence indicated; the full licence texts follow.
 
 | Package | Version | Licence |

@@ -102,6 +102,11 @@
         "category": "Lavagna"
       },
       {
+        "command": "lavagna.openExcalidraw",
+        "title": "Insert Excalidraw (new)",
+        "category": "Lavagna"
+      },
+      {
         "command": "lavagna.insertBlock.table",
         "title": "Insert Table",
         "category": "Lavagna"
@@ -237,16 +242,20 @@
           "group": "blocks@5"
         },
         {
-          "command": "lavagna.insertBlock.table",
+          "command": "lavagna.openExcalidraw",
           "group": "blocks@6"
         },
         {
-          "command": "lavagna.insertBlock.spiral",
+          "command": "lavagna.insertBlock.table",
           "group": "blocks@7"
         },
         {
-          "command": "lavagna.insertFileRef",
+          "command": "lavagna.insertBlock.spiral",
           "group": "blocks@8"
+        },
+        {
+          "command": "lavagna.insertFileRef",
+          "group": "blocks@9"
         }
       ],
       "view/title": [
@@ -360,6 +369,7 @@
     "vitest": "^5.1.0"
   },
   "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
     "@xyflow/react": "^12.12.0",
     "konva": "^10.8.0",
     "react": "^19.2.7",

@@ -108,9 +108,11 @@ export class VsCodeMediaRepository implements MediaPort {
     const offsets = plan(doc.getText());
     // Dirty even with nothing to insert: the file on disk may still hold old links.
     const dirty = doc.isDirty;
+    // Line breaks follow the board: a CRLF board gets `\r\n`.
+    const lines = doc.eol === vscode.EndOfLine.CRLF ? text.replace(/\r?\n/g, '\r\n') : text;
     const edit = new vscode.WorkspaceEdit();
     for (const offset of offsets) {
-      edit.insert(doc.uri, doc.positionAt(offset), text);
+      edit.insert(doc.uri, doc.positionAt(offset), lines);
     }
     if (offsets.length > 0 && !(await vscode.workspace.applyEdit(edit))) {
       throw new Error('the editor refused the edit');

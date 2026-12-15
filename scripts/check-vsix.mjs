@@ -21,6 +21,7 @@ import { openSync, readSync, fstatSync, closeSync, readFileSync, readdirSync } f
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const extDir = join(root, 'apps', 'extension');
@@ -43,7 +44,14 @@ const ALLOWED_FILES = new Set([
   'extension/media/broom-light.svg',
   'extension/media/broom-dark.svg',
   'extension/media/webview.js',
+  'extension/media/excalidraw.js',
 ]);
+
+/**
+ * Excalidraw's self-hosted fonts (copied in by esbuild.js). The families are
+ * listed so a skipped one — Xiaolai, Liberation — fails here if it comes back.
+ */
+const EXCALIDRAW_FONT = /^extension\/media\/excalidraw-assets\/fonts\/(Assistant|Cascadia|ComicShanns|Excalifont|Lilita|Nunito|Virgil)\/[A-Za-z0-9-]+\.woff2$/;
 
 /**
  * The bundled skills: `extension/skills/<p>` ships if and only if git tracks
@@ -93,6 +101,7 @@ const REQUIRED_FILES = [
   'extension/package.json',
   'extension/dist/extension.js',
   'extension/media/webview.js',
+  'extension/media/excalidraw.js',
   ...(shipsSkills ? ['extension/skills/manifest.json'] : []),
 ];
 
@@ -127,7 +136,7 @@ function deniedReason(path) {
 
 /** Undefined when the entry may ship; otherwise the verdict to print. */
 function notAllowedReason(path) {
-  if (ALLOWED_FILES.has(path)) { return undefined; }
+  if (ALLOWED_FILES.has(path) || EXCALIDRAW_FONT.test(path)) { return undefined; }
   if (path.startsWith(SKILLS_PREFIX)) {
     if (!shipsSkills) { return 'NOT SHIPPED (skills are not released: package.json contributes no Skills view)'; }
     return trackedSkills.has(path) ? undefined : `NOT TRACKED (skills/${path.slice(SKILLS_PREFIX.length)} is not in git)`;
@@ -188,17 +197,50 @@ function emailAllowed(address) {
   );
 }
 
+/**
+ * Matches that are not leaks, each pinned to one entry, one rule and one exact
+ * string. Secret-shaped ones are given by SHA-256, so the string itself is not
+ * committed. Never a whole rule or a whole file: anything else in the entry is
+ * still reported.
+ */
+const KNOWN_MATCHES = {
+  'extension/media/excalidraw.js': {
+    // Author lines of the fonteditor-core and harfbuzzjs licence headers that
+    // @excalidraw/excalidraw embeds (its font subsetting). Licence notices must ship.
+    email: new Set(['kekee000@gmail.com', 'junmer@foxmail.com', 'ebrahim@gnu.org']),
+    // `AKIA` + 16 capitals and digits, by chance, inside the base64 of the
+    // harfbuzz WebAssembly binary Excalidraw inlines (a string starting
+    // "AGFzbQ", i.e. "\0asm"). Not an AWS key.
+    token: new Set(['sha256:417287c4c951ecbff5cc14d946d6ca4dfe82f71deaa31301f3593f04b6e31996']),
+  },
+  'extension/THIRD_PARTY_NOTICES.md': {
+    // Copyright lines of licence texts the notice reproduces verbatim, for
+    // packages @excalidraw/excalidraw brings in (binary-extensions, clsx,
+    // cross-spawn, nanoid, react-remove-scroll-bar, shebang-command, sliced).
+    email: new Set([
+      'sindresorhus@gmail.com', 'luke.edwards05@gmail.com', 'hello@moxy.studio', 'andrey@sitnik.ru',
+      'thekashey@gmail.com', 'kevinmartensson@gmail.com', 'aaron.heckmann+github@gmail.com',
+    ]),
+  },
+};
+
+function isKnownMatch(entryPath, kind, match) {
+  const known = KNOWN_MATCHES[entryPath]?.[kind];
+  return !!known && (known.has(match) || known.has(`sha256:${createHash('sha256').update(match).digest('hex')}`));
+}
+
 /** At most this many distinct matches per rule per entry are printed. */
 const MAX_REPORTED = 5;
 
 /** `{ what, line }` per finding in one text entry; `what` is `content: <kind>: <match>`. */
-function scanContent(text) {
+function scanContent(text, entryPath) {
   const findings = [];
   for (const { kind, pattern, secret } of CONTENT_RULES) {
     const seen = new Set();
     let hidden = 0;
     for (const m of text.matchAll(pattern)) {
       if (kind === 'email' && emailAllowed(m[0])) { continue; }
+      if (isKnownMatch(entryPath, kind, m[0])) { continue; }
       if (seen.has(m[0])) { continue; }
       seen.add(m[0]);
       if (seen.size > MAX_REPORTED) { hidden++; continue; }
@@ -353,7 +395,7 @@ for (const entry of entries) {
   scanned++;
   let findings;
   try {
-    findings = scanContent(readEntry(vsixPath, entry).toString('utf8'));
+    findings = scanContent(readEntry(vsixPath, entry).toString('utf8'), entry.path);
   } catch (error) {
     findings = [{ what: `content: UNREADABLE: ${error.message}` }];
   }
