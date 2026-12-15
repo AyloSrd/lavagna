@@ -19,6 +19,9 @@ along.
 
 ![Copilot adds a step to the plan; the open flowchart updates live](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/copilot.gif)
 
+Lavagna has no AI of its own: you use the assistant already in your IDE, at no
+additional cost.
+
 ## Getting started
 
 1. Click the **Lavagna** icon (the spiral) in the activity bar.
