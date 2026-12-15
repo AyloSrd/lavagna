@@ -23,6 +23,9 @@ export interface MediaPort {
 
   imageTwin(name: string): Promise<ImageTwin>;
 
+  /** The bytes of `images/<name>`, at most `maxBytes`. Refuses links and anything but an image file directly in `images/`. */
+  readImage(name: string, maxBytes: number): Promise<Uint8Array>;
+
   /** Copy loose `<name>` into `images/`, never overwriting. False when `images/` holds other bytes under that name. */
   copyToImages(name: string): Promise<boolean>;
 

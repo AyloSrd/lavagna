@@ -29,14 +29,25 @@ suite('excalidraw', () => {
         ['Edit Canvas (deprecated) · Lavagna', 'lavagna.editBlock'],
       ],
     );
+    // The image link carries its file name, so the panel can show that image.
+    assert.deepStrictEqual(lenses[0].command?.arguments, ['a.png']);
     const hoverText = (line: number): string => {
       const hover = new BlockHoverProvider().provideHover(doc, new vscode.Position(line, 3));
       assert.ok(hover, `no hover on line ${line}`);
       return (hover.contents[0] as vscode.MarkdownString).value;
     };
-    assert.ok(hoverText(0).includes('Open Excalidraw](command:lavagna.openExcalidraw)'), hoverText(0));
+    assert.ok(hoverText(0).includes(`Open Excalidraw](command:lavagna.openExcalidraw?${encodeURIComponent('["a.png"]')})`), hoverText(0));
     assert.ok(!hoverText(0).includes('Canvas'), hoverText(0));
     assert.ok(hoverText(2).includes('Edit Canvas (deprecated) visually'), hoverText(2));
+  });
+
+  test('only a PNG directly in media/images is passed on', async () => {
+    const doc = await vscode.workspace.openTextDocument({
+      language: 'markdown',
+      content: '![excalidraw](media/images/a.png)\n\n![excalidraw](../media/images/b-1.png)\n\n![excalidraw](media/c.png)\n\n![excalidraw](media/images/d.svg)\n',
+    });
+    const args = new BlockCodeLensProvider().provideCodeLenses(doc).map((l) => l.command?.arguments);
+    assert.deepStrictEqual(args, [['a.png'], ['b-1.png'], [], []]);
   });
 
   test('the command opens one panel, and reveals it when run again', async () => {

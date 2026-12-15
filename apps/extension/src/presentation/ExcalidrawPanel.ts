@@ -4,7 +4,7 @@ import * as vscode from 'vscode';
 import { ExcalidrawStorePort } from '../application/ports/ExcalidrawStorePort';
 import { MediaPort } from '../application/ports/MediaPort';
 import { openScene, saveScene, SceneFile, SceneSession } from '../application/usecases/excalidraw';
-import { relativeLink, sanitizeScene } from '../domain/excalidraw/scene';
+import { MAX_FILE_BYTES, relativeLink, sanitizeScene } from '../domain/excalidraw/scene';
 import { sniffImageType } from '../domain/media/imageType';
 import { log } from '../infrastructure/logging/log';
 import { ExcalidrawTheme, ExcalidrawToHost, HostToExcalidraw } from '../shared/messages';
@@ -44,12 +44,24 @@ export class ExcalidrawPanel {
   private _disposed = false;
   /** The scene on disk as this panel knows it; read-only when it could not be loaded. */
   private _session: SceneSession = { text: null, readOnly: true };
+  /** Set once the page has its scene: an image to show can then be sent at once. */
+  private _initialized = false;
+  /** A board image to show once the page has its scene (`media/images/<name>`). */
+  private _pendingImage: string | undefined;
 
-  static open(deps: ExcalidrawDeps): void {
+  /**
+   * Open the panel, or reveal it. With `imageName` (a board's Excalidraw image
+   * link), that PNG is then selected in the scene, and added to it first if it
+   * is not there: the drawings already in the scene stay as they are.
+   */
+  static open(deps: ExcalidrawDeps, imageName?: string): void {
     if (ExcalidrawPanel._current) {
       ExcalidrawPanel._current._panel.reveal(); // where it is: "Beside" would move it to a new group when it is active
     } else {
       ExcalidrawPanel._current = new ExcalidrawPanel(deps);
+    }
+    if (imageName !== undefined) {
+      ExcalidrawPanel._current._requestImage(imageName);
     }
   }
 
@@ -85,10 +97,7 @@ export class ExcalidrawPanel {
           return;
         }
         // Serialized, so two saves never write at once.
-        ExcalidrawPanel._queue = ExcalidrawPanel._queue.then(() => this._handle(msg)).catch((error: unknown) => {
-          log(`excalidraw: ${(error as Error).message}`);
-          this._toast(`Lavagna: ${(error as Error).message}`);
-        });
+        this._enqueue(() => this._handle(msg));
       },
       undefined,
       this._disposables,
@@ -107,6 +116,46 @@ export class ExcalidrawPanel {
       ExcalidrawPanel._current = undefined;
       vscode.Disposable.from(...this._disposables).dispose();
     });
+  }
+
+  private _enqueue(run: () => Promise<void>): void {
+    ExcalidrawPanel._queue = ExcalidrawPanel._queue.then(run).catch((error: unknown) => {
+      log(`excalidraw: ${(error as Error).message}`);
+      this._toast(`Lavagna: ${(error as Error).message}`);
+    });
+  }
+
+  private _requestImage(name: string): void {
+    this._pendingImage = name;
+    if (this._initialized) {
+      this._enqueue(() => this._showPendingImage());
+    }
+  }
+
+  /** Read the board image and hand it to the page, which selects or adds it. */
+  private async _showPendingImage(): Promise<void> {
+    const name = this._pendingImage;
+    this._pendingImage = undefined;
+    if (name === undefined) {
+      return;
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = await this._deps.media.readImage(name, MAX_FILE_BYTES);
+    } catch (error) {
+      log(`excalidraw: ${name} not shown: ${(error as Error).message}`);
+      this._toast(`${name} was not found in .lavagna/media/images`);
+      return;
+    }
+    if (sniffImageType(bytes) !== 'png') {
+      this._toast(`${name} is not a PNG`);
+      return;
+    }
+    // The same id for the same bytes, as Excalidraw names its files: the page
+    // finds the image again instead of adding a copy on every click.
+    const id = crypto.createHash('sha1').update(bytes).digest('hex');
+    const dataURL = `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`;
+    this._post({ type: 'excalidraw.showImage', image: { id, mimeType: 'image/png', dataURL } });
   }
 
   private async _handle(msg: ExcalidrawToHost): Promise<void> {
@@ -128,6 +177,8 @@ export class ExcalidrawPanel {
           theme: themeKind(),
           readOnly: this._session.readOnly,
         });
+        this._initialized = true;
+        await this._showPendingImage();
         if (opened.problem) {
           void vscode.window.showWarningMessage(
             `Lavagna: the Excalidraw scene was not loaded (${opened.problem}). It opens read-only and the file is left as is.`,

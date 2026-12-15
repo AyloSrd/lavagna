@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Excalidraw, exportToBlob, restore } from '@excalidraw/excalidraw';
+import { CaptureUpdateAction, convertToExcalidrawElements, Excalidraw, exportToBlob, restore } from '@excalidraw/excalidraw';
 import type { ImportedDataState } from '@excalidraw/excalidraw/data/types';
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
-import type { ExcalidrawToHost, HostToExcalidraw } from '../../shared/messages';
+import type { ExcalidrawFileData, ExcalidrawToHost, HostToExcalidraw } from '../../shared/messages';
 
 type InitMessage = Extract<HostToExcalidraw, { type: 'excalidraw.init' }>;
 
@@ -22,6 +22,24 @@ const sceneOf = (elements: readonly ExcalidrawElement[], appState: AppState) => 
   elements: elements.filter((e) => !e.isDeleted) as unknown as Record<string, unknown>[],
   appState: Object.fromEntries(KEPT_APP_STATE.map((key) => [key, appState[key]])),
 });
+
+/** The scroll that puts `el` in the middle of the view, at the current zoom. */
+function centredOn(el: { x: number; y: number; width: number; height: number }, app: AppState) {
+  const zoom = app.zoom.value;
+  return {
+    scrollX: app.width / 2 / zoom - (el.x + el.width / 2),
+    scrollY: app.height / 2 / zoom - (el.y + el.height / 2),
+  };
+}
+
+function naturalSize(dataURL: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+    img.onerror = () => resolve({ width: 400, height: 300 });
+    img.src = dataURL;
+  });
+}
 
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -47,6 +65,8 @@ export function ExcalidrawApp({ init, post, subscribe }: Props) {
   const pending = useRef<Parameters<typeof save> | null>(null);
   /** Set on pointerup: the change that follows ends a gesture and is saved at once. */
   const gestureEnded = useRef(false);
+  /** A board image to show, kept until Excalidraw's API is there. */
+  const pendingImage = useRef<ExcalidrawFileData | null>(null);
 
   // `restore` repairs and normalises what the host read (already stripped of
   // iframe/embeddable elements and customData, see domain/excalidraw/scene).
@@ -71,9 +91,57 @@ export function ExcalidrawApp({ init, post, subscribe }: Props) {
         flush();
       } else if (msg.type === 'excalidraw.saved') {
         onSaved(msg);
+      } else if (msg.type === 'excalidraw.showImage') {
+        pendingImage.current = msg.image;
+        void showPendingImage();
       }
     });
+    void showPendingImage();
   }, [api, subscribe]);
+
+  /**
+   * A board's image link opened the panel: select that image, adding it to the
+   * scene first when it is not there. What is already drawn is left as it is;
+   * a new image goes to the right of it, at the size it was drawn (the PNG is 2×).
+   */
+  async function showPendingImage() {
+    const image = pendingImage.current;
+    // Not before the loaded scene is the baseline: an image added earlier would
+    // be taken as part of it and never saved.
+    if (!api || !image || (!init.readOnly && lastKey.current === null)) {
+      return;
+    }
+    pendingImage.current = null;
+    const scene = api.getSceneElements();
+    const existing = scene.filter((e) => e.type === 'image' && e.fileId === image.id);
+    if (existing.length > 0) {
+      api.updateScene({
+        appState: { selectedElementIds: Object.fromEntries(existing.map((e) => [e.id, true])), ...centredOn(existing[0], api.getAppState()) },
+      });
+      return;
+    }
+    if (init.readOnly) {
+      api.setToast({ message: 'This drawing is read-only: the image was not added', duration: 4000 });
+      return;
+    }
+    api.addFiles([{ id: image.id as never, mimeType: image.mimeType as never, dataURL: image.dataURL as never, created: Date.now() }]);
+    const natural = await naturalSize(image.dataURL);
+    const scale = Math.min(0.5, 800 / Math.max(1, natural.width));
+    const width = natural.width * scale;
+    const height = natural.height * scale;
+    const app = api.getAppState();
+    const zoom = app.zoom.value;
+    const right = scene.length > 0 ? Math.max(...scene.map((e) => e.x + Math.max(0, e.width))) : null;
+    const top = scene.length > 0 ? Math.min(...scene.map((e) => e.y)) : null;
+    const x = right !== null ? right + 80 : -app.scrollX + app.width / 2 / zoom - width / 2;
+    const y = top !== null ? top : -app.scrollY + app.height / 2 / zoom - height / 2;
+    const [element] = convertToExcalidrawElements([{ type: 'image', fileId: image.id as never, status: 'saved', x, y, width, height }]);
+    api.updateScene({
+      elements: [...api.getSceneElementsIncludingDeleted(), element],
+      appState: { selectedElementIds: { [element.id]: true }, ...centredOn(element, app) },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+  }
 
   // A panel closed inside the debounce window would lose the last change, and
   // nothing the page sends once closing has begun reaches the host. So save as
@@ -203,6 +271,7 @@ export function ExcalidrawApp({ init, post, subscribe }: Props) {
           if (lastKey.current === null) {
             // The first call comes at mount: the loaded scene is the baseline, not a change.
             lastKey.current = JSON.stringify(sceneOf(elements, appState));
+            void showPendingImage();
             return;
           }
           pending.current = [elements, appState, files];

@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { parseBlocks } from '../../domain/blocks/parseBlocks';
-import { blockLabel, isEditableBlock, isExcalidrawImage } from '../selectors';
+import { blockLabel, excalidrawImageName, isEditableBlock, isExcalidrawImage } from '../selectors';
 
 /** Command-link hover anywhere inside an editable block — for users who disable CodeLens. */
 export class BlockHoverProvider implements vscode.HoverProvider {
@@ -16,7 +16,9 @@ export class BlockHoverProvider implements vscode.HoverProvider {
     }
     const range = new vscode.Range(block.startLine, 0, block.endLine, doc.lineAt(block.endLine).text.length);
     if (isExcalidrawImage(block)) {
-      const open = new vscode.MarkdownString('[$(edit) Open Excalidraw](command:lavagna.openExcalidraw)', true);
+      const name = excalidrawImageName(block);
+      const query = name ? `?${encodeURIComponent(JSON.stringify([name]))}` : '';
+      const open = new vscode.MarkdownString(`[$(edit) Open Excalidraw](command:lavagna.openExcalidraw${query})`, true);
       open.isTrusted = { enabledCommands: ['lavagna.openExcalidraw'] };
       return new vscode.Hover(open, range);
     }

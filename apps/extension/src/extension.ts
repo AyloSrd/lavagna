@@ -66,13 +66,18 @@ export function activate(context: vscode.ExtensionContext) {
     registerInsertFileRef(),
     // The board and cursor it was opened from are where "Add to lavagna as png" goes.
     ExcalidrawPanel.trackBoardCursor(),
-    vscode.commands.registerCommand('lavagna.openExcalidraw', () => {
+    // From a board's image link, `imageName` is that PNG: it is shown (added if
+    // needed) in the scene. From `/` or the palette, the scene opens as it is.
+    vscode.commands.registerCommand('lavagna.openExcalidraw', (imageName?: unknown) => {
       if (workspaceRoot?.scheme !== 'file') {
         void vscode.window.showInformationMessage('Lavagna: open a local folder to use Excalidraw.');
         return;
       }
       const store = new VsCodeExcalidrawStore(workspaceRoot.fsPath);
-      ExcalidrawPanel.open({ extensionUri: context.extensionUri, workspaceRoot, store, media });
+      ExcalidrawPanel.open(
+        { extensionUri: context.extensionUri, workspaceRoot, store, media },
+        typeof imageName === 'string' ? imageName : undefined,
+      );
     }),
     copySources.register(),
     registerBoardPaste(copySources),
