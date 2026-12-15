@@ -1,11 +1,28 @@
 # Lavagna
 
-A blackboard for writing prompts and plans in VS Code and Cursor.
+**Plan in markdown. Draw where words aren't enough. Your AI assistant reads
+the same file.**
 
-Boards are ordinary markdown files, so autocomplete, inline chat, undo, search
-and git all keep working. Where a picture says it better than text — a
-flowchart, a tree, a table, a sketch — Lavagna opens a visual editor beside the
-text and writes your changes straight back into the file.
+A blackboard for prompts and plans in VS Code and Cursor. A board is an
+ordinary markdown file, so autocomplete, inline chat, search, undo and git
+all keep working. Where a picture says it better — a flowchart, a data model,
+a sketch — Lavagna opens a visual editor beside the text and writes every
+change straight back into the file.
+
+![Editing a flowchart visually: the markdown updates as you go](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/flowchart.gif)
+
+## One plan, two readers
+
+You edit the diagram; your assistant reads and edits the markdown. Ask
+Copilot, Cursor or Claude Code to change the plan and the open editor follows
+along.
+
+![Copilot adds a step to the plan; the open flowchart updates live](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/copilot.gif)
+
+Lavagna has no AI of its own. Its [agent skills](https://github.com/AyloSrd/lavagna/tree/main/skills)
+teach assistants to keep a board as the living plan: in Claude Code,
+`/plugin marketplace add AyloSrd/lavagna`; for any agent that reads
+`SKILL.md`, `npx skills add AyloSrd/lavagna`.
 
 ## Getting started
 
@@ -14,46 +31,57 @@ text and writes your changes straight back into the file.
 3. Start writing. Type **`/`** to insert a block.
 
 Boards live in a `.lavagna/` folder at the root of your project, as
-`<name>.lavagna.md` files. The folder appears only when you create your first
-board, and your other markdown files are never touched.
+`<name>.lavagna.md` files. The folder appears with your first board, and your
+other markdown files are never touched.
+
+![The / menu](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/slash-menu.png)
 
 ## Blocks
 
-Type `/` at the start of a line or after a space to pick a block (the same list
-is in the right-click menu under *Insert Block*):
-
 | Block | What you get |
 | --- | --- |
-| **Flowchart** | Boxes and arrows you can drag around, with all of mermaid's node shapes and arrow styles |
+| **Flowchart** | Boxes and arrows you can drag, with all of mermaid's node shapes and arrow styles |
 | **Sequence diagram** | Who talks to whom, in order: participants, messages and notes |
-| **Tree** | An outliner — Enter for a new line, Tab / Shift+Tab to indent |
+| **ER diagram** | Entities, attributes with PK / FK / UK, relationships and their cardinality |
+| **Tree** | An outliner: Enter for a new line, Tab / Shift+Tab to indent |
 | **Table** | A spreadsheet-like grid with rows, columns and alignment |
-| **Canvas** | Draw on a blank page or on top of an image: pen, shapes, arrows, text, and more images |
-| **File reference** | A link to a file (or lines in it) from your project |
-| **Spiral ꩜** | A small marker to flag a spot — a question, a to-do |
+| **Excalidraw** | A whiteboard for sketches, added to the board as a picture |
+| **File reference** | A link to a file, or to lines in it |
+| **Spiral ꩜** | A small marker for a question or a to-do |
 
-Click **Edit … · Lavagna** above a block (or hover it) to open its visual
+Click **Edit … · Lavagna** above a block, or hover it, to open its visual
 editor. Edits land in the file as you go, `Cmd+S` saves, and `Cmd+Z` undoes
-them like any other edit. Diagrams you wrote by hand open too, and stay exactly
-as you wrote them; anything the editor can't handle safely opens read-only.
+them like any other edit. Diagrams you wrote by hand open too and stay as you
+wrote them; anything the editor can't handle safely opens read-only. Drag
+empty space to pan.
 
-Canvas images are saved in `.lavagna/media/`; your drawing is only written
-when you click **Save**. To add a picture on top, use **Insert an image** in
-the tool rail, paste one, or drop a file on the canvas (in VS Code, hold
-`Shift` while dropping); it shrinks to fit the canvas and stays movable until
-Save. Each Save writes a new image, so the brush in the
-Lavagna panel's title bar (**Clean Unused Media**) lists the images no board
-mentions any more; untick any you want to keep, confirm, and the rest go to
-the trash.
+| ER diagram | Sequence diagram |
+| --- | --- |
+| ![ER diagram editor](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/er-editor.png) | ![Sequence diagram editor](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/sequence-editor.png) |
 
-## Linking to code
+## Sketch with Excalidraw
 
-- **Copy, then paste into a board.** Copy some code in any file, paste it into a
-  board, and you get a link like `[@src/foo.ts:12-40](src/foo.ts#L12-L40)`
-  instead of the raw code. Click it to jump back to those lines. Want the code
-  itself? Right-click → **Paste as Text**.
-- **Insert File Reference** opens a search over your project's files; tick one
-  or several to insert links to them.
+`/` → **Excalidraw (new)** opens the workspace's Excalidraw drawing, kept in
+`.lavagna/media/excalidraw/`. Select some shapes and click **Add to lavagna as
+png** (`Shift+Alt+L`): the selection lands in the board you were editing, as
+an image. **Open Excalidraw** above that image brings you back to the drawing
+with the image selected.
+
+![Draw in Excalidraw, add it to the board, reopen it from the board](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/excalidraw.gif)
+
+Images are saved in `.lavagna/media/images/`. **Clean Unused Media** (the
+broom in the Lavagna panel's title bar) lists the ones no board mentions any
+more, and moves the ones you confirm to the trash.
+
+## Link to code
+
+Copy some code, paste it into a board, and you get a link like
+`[@src/api/orders.ts:17-30](src/api/orders.ts#L17-L30)` instead of the raw
+code. Click it to jump back to those lines. Want the code itself?
+Right-click → **Paste as Text**. **Insert File Reference** searches your
+project's files and inserts links to the ones you tick.
+
+![Copy code, paste a link to it](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/code-link.gif)
 
 To turn the paste behaviour off, set `lavagna.pasteAsFileReference` to `false`.
 
@@ -64,16 +92,22 @@ To turn the paste behaviour off, set `lavagna.pasteAsFileReference` to `false`.
 | New board | `⌘⌥L` then `N` | `Ctrl+Alt+L` then `N` |
 | Edit the block under the cursor | `⌘⌥L` then `E` | `Ctrl+Alt+L` then `E` |
 | Insert a block | `/` | `/` |
+| Add the Excalidraw selection to the board | `⇧⌥L` | `Shift+Alt+L` |
+
+## Private by design
+
+- Lavagna never connects to the internet and has no AI of its own: your
+  editor's assistant works in boards because they're plain markdown.
+- Everything stays in your project, as files you can read, diff and commit.
+- Deleted boards and cleaned-up images go to your system's trash.
 
 ## Good to know
 
 - Works in VS Code and Cursor 1.105 or newer, in a folder you've opened and
   trusted. It stays off in untrusted (Restricted Mode) windows.
-- Lavagna has no AI of its own and never connects to the internet: your
-  editor's assistant (Copilot, Cursor) works in boards because they're plain
-  markdown.
-- Deleted boards go to your system's trash.
+- The **Canvas** block is deprecated in favour of Excalidraw; existing
+  canvases still open and save.
 
 Found a bug or a security issue? See the
-[repository](https://github.com/AyloSrd/lavagna) — security reports go through
+[repository](https://github.com/AyloSrd/lavagna); security reports go through
 its [private reporting](https://github.com/AyloSrd/lavagna/security).
