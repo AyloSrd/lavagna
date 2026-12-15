@@ -1,5 +1,15 @@
 # Change Log
 
+## 0.6.1
+
+### Changed
+
+- **Open Excalidraw from a board image.** The CodeLens and hover on an
+  `![excalidraw](…)` image now open the drawing with that image selected and
+  in view. If the drawing doesn't hold it yet, it is added next to what is
+  already drawn, which stays as it is. Opening Excalidraw from `/` still just
+  opens the drawing.
+
 ## 0.6.0
 
 ### Added
