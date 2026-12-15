@@ -33,7 +33,8 @@ style.textContent = `${excalidrawCss.split('url("./fonts/').join(`url("${assetPa
 .lavagna-add-png--compact { width: 2.25rem; padding: 0; justify-content: center; }
 .excalidraw .lavagna-add-png--mobile { position: absolute; top: calc(5rem - var(--editor-container-padding));
   right: calc(2.5rem - var(--editor-container-padding)); }
-.lavagna-add-png:hover { background: var(--color-primary-darker); }`;
+.lavagna-add-png:hover:not(:disabled) { background: var(--color-primary-darker); }
+.lavagna-add-png:disabled { opacity: 0.4; cursor: default; }`;
 document.head.appendChild(style);
 
 const vscode = acquireVsCodeApi();
