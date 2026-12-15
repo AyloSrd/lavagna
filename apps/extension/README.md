@@ -19,11 +19,6 @@ along.
 
 ![Copilot adds a step to the plan; the open flowchart updates live](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/copilot.gif)
 
-Lavagna has no AI of its own. Its [agent skills](https://github.com/AyloSrd/lavagna/tree/main/skills)
-teach assistants to keep a board as the living plan: in Claude Code,
-`/plugin marketplace add AyloSrd/lavagna`; for any agent that reads
-`SKILL.md`, `npx skills add AyloSrd/lavagna`.
-
 ## Getting started
 
 1. Click the **Lavagna** icon (the spiral) in the activity bar.
