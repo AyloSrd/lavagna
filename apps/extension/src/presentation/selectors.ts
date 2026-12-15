@@ -24,6 +24,11 @@ export function isEditableBlock(block: LavagnaBlock): boolean {
   return (EDITABLE_KINDS as readonly string[]).includes(block.kind) && block.closed;
 }
 
+/** An image line whose alt text is `excalidraw`: a PNG added from the Excalidraw panel. */
+export function isExcalidrawImage(block: LavagnaBlock): boolean {
+  return block.kind === 'image' && /^!\[excalidraw\]\(/.test(block.content.trim());
+}
+
 export const KIND_LABEL: Record<string, string> = {
   mermaid: 'flowchart',
   tree: 'tree',

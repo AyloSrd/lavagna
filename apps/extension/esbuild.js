@@ -138,9 +138,67 @@ function copyBrand() {
 	}
 }
 
+// Excalidraw loads its fonts at runtime from `window.EXCALIDRAW_ASSET_PATH`
+// (falling back to a CDN, which the panel's CSP blocks). The .vsix carries a copy
+// so nothing is fetched from the network: media/excalidraw-assets/ is
+// gitignored and rebuilt from the installed package on every build.
+//
+// Two families are left out. Xiaolai, the CJK fallback, is 12.7 MB of the 13.1;
+// Chinese and Japanese text falls back to a system font. Liberation Sans 1.05
+// (only for scenes using the legacy "Helvetica") is GPLv2 with the font
+// exception, not OFL like the rest; it falls back to a system sans-serif.
+// THIRD_PARTY_NOTICES.md lists the families that ship.
+const SKIPPED_FONT_FAMILIES = new Set(['Xiaolai', 'Liberation']);
+
+function copyExcalidrawFonts() {
+	// Resolves to dist/prod/index.js (package.json itself is not exported).
+	const from = path.join(path.dirname(require.resolve('@excalidraw/excalidraw')), 'fonts');
+	const to = path.resolve(__dirname, 'media', 'excalidraw-assets', 'fonts');
+	if (!fs.existsSync(from)) {
+		throw new Error(`copyExcalidrawFonts: ${from} not found — is @excalidraw/excalidraw installed?`);
+	}
+	fs.rmSync(to, { recursive: true, force: true });
+	for (const family of fs.readdirSync(from, { withFileTypes: true })) {
+		if (!family.isDirectory() || SKIPPED_FONT_FAMILIES.has(family.name)) {
+			continue;
+		}
+		for (const file of fs.readdirSync(path.join(from, family.name), { withFileTypes: true })) {
+			if (file.isFile() && file.name.endsWith('.woff2')) {
+				fs.mkdirSync(path.join(to, family.name), { recursive: true });
+				fs.copyFileSync(path.join(from, family.name, file.name), path.join(to, family.name, file.name));
+			}
+		}
+	}
+}
+
+/**
+ * Leaves two lazy parts of Excalidraw out of the bundle (about 5 MB of 8.5):
+ * - `@excalidraw/mermaid-to-excalidraw` (Mermaid, KaTeX, Cytoscape), which
+ *   pnpm-workspace.yaml removes from the install: the "Mermaid to Excalidraw"
+ *   menu entry is hidden in the panel, and the stub fails closed if reached.
+ * - the translations: the panel runs in English, which Excalidraw has built in.
+ * @type {import('esbuild').Plugin}
+ */
+const excalidrawTrimPlugin = {
+	name: 'excalidraw-trim',
+	setup(build) {
+		build.onResolve({ filter: /^@excalidraw\/mermaid-to-excalidraw$/ }, () => ({ path: 'mermaid', namespace: 'excalidraw-stub' }));
+		build.onResolve({ filter: /^\.\/locales\// }, (args) =>
+			/[\\/]@excalidraw[\\/]excalidraw[\\/]/.test(args.importer) ? { path: 'locale', namespace: 'excalidraw-stub' } : undefined,
+		);
+		build.onLoad({ filter: /.*/, namespace: 'excalidraw-stub' }, (args) => ({
+			loader: 'js',
+			contents: args.path === 'locale'
+				? 'export default {};'
+				: 'export const parseMermaidToExcalidraw = () => { throw new Error("Mermaid import is not available in Lavagna."); };',
+		}));
+	},
+};
+
 async function main() {
 	copySkills();
 	copyBrand();
+	copyExcalidrawFonts();
 	const extensionCtx = await esbuild.context({
 		...sharedOptions,
 		entryPoints: ['src/extension.ts'],
@@ -160,11 +218,29 @@ async function main() {
 		loader: { '.css': 'text' },
 	});
 
+	// Excalidraw gets its own bundle: it is several MB and only its panel needs it.
+	// IIFE like the block editor, so no code splitting: Excalidraw's lazy chunks
+	// (locales, font subsetting) are inlined, and with no `import.meta.url` its
+	// font-subsetting worker is never created — it falls back to the main thread.
+	const excalidrawCtx = await esbuild.context({
+		...sharedOptions,
+		plugins: [...sharedOptions.plugins, excalidrawTrimPlugin],
+		entryPoints: ['src/webview/excalidraw/index.tsx'],
+		format: 'iife',
+		platform: 'browser',
+		outfile: 'media/excalidraw.js',
+		jsx: 'automatic',
+		// The package's CSS is exported under `production` / `development` only.
+		conditions: ['production'],
+		loader: { '.css': 'text' },
+	});
+
+	const contexts = [extensionCtx, webviewCtx, excalidrawCtx];
 	if (watch) {
-		await Promise.all([extensionCtx.watch(), webviewCtx.watch()]);
+		await Promise.all(contexts.map((ctx) => ctx.watch()));
 	} else {
-		await Promise.all([extensionCtx.rebuild(), webviewCtx.rebuild()]);
-		await Promise.all([extensionCtx.dispose(), webviewCtx.dispose()]);
+		await Promise.all(contexts.map((ctx) => ctx.rebuild()));
+		await Promise.all(contexts.map((ctx) => ctx.dispose()));
 	}
 }
 

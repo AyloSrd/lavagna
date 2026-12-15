@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { parseBlocks } from '../../domain/blocks/parseBlocks';
-import { blockLabel, isEditableBlock } from '../selectors';
+import { blockLabel, isEditableBlock, isExcalidrawImage } from '../selectors';
 
 /** Command-link hover anywhere inside an editable block — for users who disable CodeLens. */
 export class BlockHoverProvider implements vscode.HoverProvider {
@@ -14,6 +14,12 @@ export class BlockHoverProvider implements vscode.HoverProvider {
     if (!block) {
       return undefined;
     }
+    const range = new vscode.Range(block.startLine, 0, block.endLine, doc.lineAt(block.endLine).text.length);
+    if (isExcalidrawImage(block)) {
+      const open = new vscode.MarkdownString('[$(edit) Open Excalidraw](command:lavagna.openExcalidraw)', true);
+      open.isTrusted = { enabledCommands: ['lavagna.openExcalidraw'] };
+      return new vscode.Hover(open, range);
+    }
     // Uri travels as a string: command-link arguments are JSON, not live objects.
     const args = encodeURIComponent(
       JSON.stringify([doc.uri.toString(), { kind: block.kind, indexOfKind: block.indexOfKind }]),
@@ -23,9 +29,6 @@ export class BlockHoverProvider implements vscode.HoverProvider {
       true,
     );
     md.isTrusted = { enabledCommands: ['lavagna.editBlock'] };
-    return new vscode.Hover(
-      md,
-      new vscode.Range(block.startLine, 0, block.endLine, doc.lineAt(block.endLine).text.length),
-    );
+    return new vscode.Hover(md, range);
   }
 }

@@ -11,6 +11,10 @@ out
 # Extension build outputs
 apps/extension/media/webview.js
 apps/extension/media/webview.js.map
+apps/extension/media/excalidraw.js
+apps/extension/media/excalidraw.js.map
+# Build-time copy of @excalidraw/excalidraw's fonts, self-hosted by the panel
+apps/extension/media/excalidraw-assets/
 apps/extension/.vscode-test/
 # Build-time copy of /skills, bundled into the .vsix — the source of truth is /skills
 apps/extension/skills/

@@ -6,6 +6,8 @@ import { NoopBoardRepository } from './infrastructure/boards/NoopBoardRepository
 import { VsCodeMediaRepository } from './infrastructure/media/VsCodeMediaRepository';
 import { NoopMediaRepository } from './infrastructure/media/NoopMediaRepository';
 import { BlockEditorPanel } from './presentation/BlockEditorPanel';
+import { ExcalidrawPanel } from './presentation/ExcalidrawPanel';
+import { VsCodeExcalidrawStore } from './infrastructure/excalidraw/VsCodeExcalidrawStore';
 import { BoardsTreeProvider } from './presentation/providers/BoardsTreeProvider';
 import { BlockCodeLensProvider } from './presentation/providers/BlockCodeLensProvider';
 import { BlockHoverProvider } from './presentation/providers/BlockHoverProvider';
@@ -62,6 +64,16 @@ export function activate(context: vscode.ExtensionContext) {
       ),
     ),
     registerInsertFileRef(),
+    // The board and cursor it was opened from are where "Add to lavagna as png" goes.
+    ExcalidrawPanel.trackBoardCursor(),
+    vscode.commands.registerCommand('lavagna.openExcalidraw', () => {
+      if (workspaceRoot?.scheme !== 'file') {
+        void vscode.window.showInformationMessage('Lavagna: open a local folder to use Excalidraw.');
+        return;
+      }
+      const store = new VsCodeExcalidrawStore(workspaceRoot.fsPath);
+      ExcalidrawPanel.open({ extensionUri: context.extensionUri, workspaceRoot, store, media });
+    }),
     copySources.register(),
     registerBoardPaste(copySources),
     registerBoardPasteText(),
