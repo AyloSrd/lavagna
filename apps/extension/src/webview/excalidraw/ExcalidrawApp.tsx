@@ -124,7 +124,6 @@ export function ExcalidrawApp({ init, post, subscribe }: Props) {
       api.setToast({ message: 'This drawing is read-only: the image was not added', duration: 4000 });
       return;
     }
-    api.addFiles([{ id: image.id as never, mimeType: image.mimeType as never, dataURL: image.dataURL as never, created: Date.now() }]);
     const natural = await naturalSize(image.dataURL);
     const scale = Math.min(0.5, 800 / Math.max(1, natural.width));
     const width = natural.width * scale;
@@ -141,6 +140,10 @@ export function ExcalidrawApp({ init, post, subscribe }: Props) {
       appState: { selectedElementIds: { [element.id]: true }, ...centredOn(element, app) },
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     });
+    // After the element: Excalidraw loads a file into its image cache for the
+    // elements that use it, so added before, the image stays a placeholder
+    // until the next redraw.
+    api.addFiles([{ id: image.id as never, mimeType: image.mimeType as never, dataURL: image.dataURL as never, created: Date.now() }]);
   }
 
   // A panel closed inside the debounce window would lose the last change, and
@@ -258,7 +261,13 @@ export function ExcalidrawApp({ init, post, subscribe }: Props) {
         UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false, saveAsImage: false } }}
         validateEmbeddable={() => false}
         renderTopRightUI={(isMobile, appState) => (
-          <AddPngButton mobile={isMobile} compact={isMobile || appState.width < COMPACT_BELOW} onPress={() => void addPng()} />
+          <AddPngButton
+            mobile={isMobile}
+            compact={isMobile || appState.width < COMPACT_BELOW}
+            // Nothing to export until a shape or an image is selected.
+            disabled={!Object.values(appState.selectedElementIds).some(Boolean)}
+            onPress={() => void addPng()}
+          />
         )}
         onChange={(elements, appState, files) => {
           // Cmd/Ctrl+Shift+E still opens the (hidden) export dialog's state.
@@ -296,12 +305,13 @@ const COMPACT_BELOW = 1000;
  * toolbar, which already fills the row; there the button floats beside the
  * column of small tools on the right instead.
  */
-function AddPngButton({ mobile, compact, onPress }: { mobile: boolean; compact: boolean; onPress: () => void }) {
+function AddPngButton({ mobile, compact, disabled, onPress }: { mobile: boolean; compact: boolean; disabled: boolean; onPress: () => void }) {
   return (
     <button
       className={`lavagna-add-png${compact ? ' lavagna-add-png--compact' : ''}${mobile ? ' lavagna-add-png--mobile' : ''}`}
-      title="Add to lavagna as png (Shift+Alt+L)"
+      title={disabled ? 'Select shapes or images to add them to the board as a png' : 'Add to lavagna as png (Shift+Alt+L)'}
       aria-label="Add to lavagna as png"
+      disabled={disabled}
       onClick={onPress}
     >
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
