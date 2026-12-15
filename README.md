@@ -2,8 +2,13 @@
 
 A prompt-writing blackboard for VS Code and Cursor. Boards are plain markdown
 files edited in the native text editor, with visual side editors for trees,
-tables, flowcharts, sequence diagrams and sketches — plus agent skills so that
+tables, flowcharts, sequence and ER diagrams, and Excalidraw sketches — plus agent skills so that
 Claude Code, Cursor, Codex and friends treat a board as the living plan.
+
+![Editing a flowchart visually: the markdown updates as you go](docs/assets/readme/flowchart.gif)
+
+What it does, with more clips: [the extension's README](apps/extension/README.md)
+(also its Marketplace page).
 
 This repository holds everything Lavagna ships:
 
