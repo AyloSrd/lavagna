@@ -47,7 +47,7 @@ export class ExcalidrawPanel {
 
   static open(deps: ExcalidrawDeps): void {
     if (ExcalidrawPanel._current) {
-      ExcalidrawPanel._current._panel.reveal(vscode.ViewColumn.Beside);
+      ExcalidrawPanel._current._panel.reveal(); // where it is: "Beside" would move it to a new group when it is active
     } else {
       ExcalidrawPanel._current = new ExcalidrawPanel(deps);
     }
