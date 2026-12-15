@@ -56,10 +56,10 @@ const SHORTCUTS = [
   { action: 'Delete', keys: ['⌫'] },
   { action: 'Duplicate', keys: ['⌘D'] },
   { action: 'Select all', keys: ['⌘A'] },
-  { action: 'Multi-select', keys: ['⇧ click', 'drag'] },
+  { action: 'Multi-select', keys: ['⇧ click', '⇧ drag'] },
   { action: 'Nudge', keys: ['←↑→↓'] },
   { action: 'Undo / redo', keys: ['⌘Z', '⇧⌘Z'] },
-  { action: 'Pan', keys: ['Space drag', 'scroll'] },
+  { action: 'Pan', keys: ['drag', 'Space drag', 'scroll'] },
   { action: 'Zoom', keys: ['⌘ scroll'] },
   { action: 'Zoom to fit', keys: ['⇧1'] },
   { action: 'Deselect', keys: ['Esc'] },
@@ -611,8 +611,8 @@ function FlowWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
               connectionRadius={28}
               deleteKeyCode={['Delete', 'Backspace']}
               multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
-              selectionOnDrag
-              panOnDrag={[1]}
+              selectionKeyCode="Shift"
+              panOnDrag={[0, 1]}
               panOnScroll
               zoomOnScroll={false}
               zoomOnDoubleClick={false}
