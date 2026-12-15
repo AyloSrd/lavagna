@@ -350,7 +350,7 @@
     "test:watch": "vitest",
     "compile-tests": "node -e \"require('fs').rmSync('out',{recursive:true,force:true})\" && tsc -p tsconfig.test.json",
     "test:integration": "pnpm run compile-tests && vscode-test",
-    "package": "vsce package --no-dependencies"
+    "package": "vsce package --no-dependencies --no-rewrite-relative-links"
   },
   "devDependencies": {
     "@lavagna/brand": "workspace:*",
