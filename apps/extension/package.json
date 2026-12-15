@@ -72,8 +72,8 @@
         "title": "Clean Unused Media",
         "category": "Lavagna",
         "icon": {
-          "light": "media/brush-light.svg",
-          "dark": "media/brush-dark.svg"
+          "light": "media/broom-light.svg",
+          "dark": "media/broom-dark.svg"
         }
       },
       {
@@ -93,7 +93,7 @@
       },
       {
         "command": "lavagna.insertBlock.canvas",
-        "title": "Insert Canvas",
+        "title": "Insert Canvas (deprecated)",
         "category": "Lavagna"
       },
       {

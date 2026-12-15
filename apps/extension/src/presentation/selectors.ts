@@ -28,5 +28,5 @@ export const KIND_LABEL: Record<string, string> = {
   mermaid: 'flowchart',
   tree: 'tree',
   table: 'table',
-  image: 'image',
+  image: 'Canvas (deprecated)',
 };

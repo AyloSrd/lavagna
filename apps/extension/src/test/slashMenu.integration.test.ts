@@ -116,6 +116,21 @@ suite('block menus stay in step with BLOCK_SNIPPETS', () => {
     }
   });
 
+  test('every insert command is titled "Insert <label>", like the slash menu', () => {
+    for (const snippet of BLOCK_SNIPPETS) {
+      const id = snippet.command ?? `lavagna.insertBlock.${snippet.key}`;
+      const declared = pkg.contributes.commands.find((c: { command: string }) => c.command === id);
+      assert.ok(declared, `${id} is missing from contributes.commands`);
+      assert.strictEqual(declared.title, `Insert ${snippet.label}`);
+    }
+  });
+
+  test('the canvas is labelled deprecated in both menus', () => {
+    const canvas = BLOCK_SNIPPETS.find((s) => s.key === 'canvas');
+    assert.ok(canvas, 'canvas snippet missing');
+    assert.strictEqual(canvas.label, 'Canvas (deprecated)');
+  });
+
   test('the spiral inserts U+AA5C and nothing else', () => {
     const spiral = BLOCK_SNIPPETS.find((s) => s.key === 'spiral');
     assert.ok(spiral, 'spiral snippet missing');
