@@ -10,7 +10,7 @@ allowed-tools:
   - Write
   - MultiEdit
 metadata:
-  version: "0.3.0"
+  version: "0.3.1"
 ---
 
 # Lavagna boards
@@ -160,11 +160,12 @@ convention; the other Lavagna skills refer to it rather than restate it.
 
 ### Canvas images and `.lavagna/media/`
 
-A canvas is a standalone image line, `![canvas](.lavagna/media/<hash>.png)`
-or the not-yet-chosen `![canvas]()`. Never edit, move, rename or delete files
-under `.lavagna/media/`, and never rewrite a canvas line; when restructuring,
-carry the line over byte-identical. Referring to a drawing in prose ("see the
-sketch above") is fine.
+A canvas is a standalone image line,
+`![canvas](.lavagna/media/images/<hash>.png)` (older boards:
+`.lavagna/media/<hash>.png`) or the not-yet-chosen `![canvas]()`. Never edit,
+move, rename or delete files under `.lavagna/media/`, and never rewrite a
+canvas line; when restructuring, carry the line over byte-identical. Referring
+to a drawing in prose ("see the sketch above") is fine.
 
 ## What goes on the board
 

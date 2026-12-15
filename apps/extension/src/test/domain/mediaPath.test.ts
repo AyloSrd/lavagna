@@ -6,7 +6,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, suite, test } from 'vitest';
-import { assertMediaFile, realMediaDir } from '../../infrastructure/paths/mediaPath';
+import { assertMediaFile, copyIntoImages, realMediaDir, removeLooseTwin } from '../../infrastructure/paths/mediaPath';
 import { ContainmentError } from '../../infrastructure/paths/realPath';
 
 let base: string;
@@ -88,5 +88,75 @@ suite('assertMediaFile', () => {
   test('a missing file is refused', async () => {
     mediaFile('a.png');
     await assert.rejects(assertMediaFile('b.png', ws), ContainmentError);
+  });
+});
+
+suite('images/', () => {
+  const images = (name = '') => path.join(ws, '.lavagna', 'media', 'images', name);
+  const loose = (name: string) => path.join(ws, '.lavagna', 'media', name);
+
+  test('copyIntoImages creates images/, copies, and keeps the original until removeLooseTwin', async () => {
+    mediaFile('a.png');
+    assert.strictEqual(await copyIntoImages('a.png', ws), true);
+    assert.strictEqual(fs.readFileSync(images('a.png'), 'utf8'), 'x');
+    assert.ok(fs.existsSync(loose('a.png')));
+    assert.strictEqual(await assertMediaFile('a.png', ws, 'images'), images('a.png'));
+    await removeLooseTwin('a.png', ws);
+    assert.ok(!fs.existsSync(loose('a.png')));
+  });
+
+  test('an identical twin counts as copied; a different one is never overwritten or removed', async () => {
+    mediaFile('same.png');
+    mediaFile('other.png');
+    fs.mkdirSync(images());
+    fs.writeFileSync(images('same.png'), 'x');
+    fs.writeFileSync(images('other.png'), 'kept');
+    assert.strictEqual(await copyIntoImages('same.png', ws), true);
+    assert.strictEqual(await copyIntoImages('other.png', ws), false);
+    assert.strictEqual(fs.readFileSync(images('other.png'), 'utf8'), 'kept');
+    await assert.rejects(removeLooseTwin('other.png', ws), ContainmentError);
+    assert.ok(fs.existsSync(loose('other.png')));
+  });
+
+  test('a copy that fails or reads back wrong after creating the target removes it, and images/ if it made it', async () => {
+    mediaFile('a.png');
+    const faults = [
+      async (h: fs.promises.FileHandle) => { await h.writeFile('x'); throw new Error('disk full'); },
+      (h: fs.promises.FileHandle) => h.writeFile('y').then(() => undefined),
+    ];
+    for (const fault of faults) {
+      await assert.rejects(copyIntoImages('a.png', ws, fault));
+      assert.ok(!fs.existsSync(images()));
+      assert.ok(fs.existsSync(loose('a.png')));
+    }
+  });
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a copy refused by the folder leaves no target and the original in place', async () => {
+    mediaFile('a.png');
+    fs.mkdirSync(images());
+    fs.chmodSync(images(), 0o555);
+    try {
+      await assert.rejects(copyIntoImages('a.png', ws));
+    } finally {
+      fs.chmodSync(images(), 0o755);
+    }
+    assert.deepStrictEqual(fs.readdirSync(images()), []);
+    assert.ok(fs.existsSync(loose('a.png')));
+  });
+
+  test('a symlinked images folder is refused, and nothing is copied into it', async () => {
+    mediaFile('a.png');
+    fs.symlinkSync(outside, images());
+    await assert.rejects(copyIntoImages('a.png', ws), ContainmentError);
+    assert.deepStrictEqual(fs.readdirSync(outside), ['photo.png']);
+  });
+
+  test('links, folders and non-images are refused', async () => {
+    mediaFile('notes.md');
+    fs.mkdirSync(loose('dir.png'));
+    fs.symlinkSync(path.join(outside, 'photo.png'), loose('link.png'));
+    for (const name of ['notes.md', 'dir.png', 'link.png', '.gitkeep', '../a.png']) {
+      await assert.rejects(copyIntoImages(name, ws), ContainmentError, name);
+    }
   });
 });

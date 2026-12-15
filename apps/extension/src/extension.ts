@@ -10,7 +10,7 @@ import { BoardsTreeProvider } from './presentation/providers/BoardsTreeProvider'
 import { BlockCodeLensProvider } from './presentation/providers/BlockCodeLensProvider';
 import { BlockHoverProvider } from './presentation/providers/BlockHoverProvider';
 import { registerBoardCommands } from './presentation/commands/boardCommands';
-import { registerMediaCommands } from './presentation/commands/mediaCommands';
+import { offerImageMigration, registerMediaCommands } from './presentation/commands/mediaCommands';
 import { registerBlockCommands } from './presentation/commands/blockCommands';
 import { registerInsertFileRef } from './presentation/commands/insertFileRef';
 import { FileRefLinkProvider, registerOpenFileRef } from './presentation/providers/FileRefLinkProvider';
@@ -85,6 +85,8 @@ export function activate(context: vscode.ExtensionContext) {
     watcher.onDidChange(() => tree.refresh());
     watcher.onDidDelete(() => tree.refresh());
     context.subscriptions.push(watcher);
+    // Not awaited: the prompt must not hold up activation.
+    void offerImageMigration(media, boards);
   }
 }
 

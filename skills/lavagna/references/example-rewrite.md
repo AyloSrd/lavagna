@@ -39,7 +39,7 @@ not the React specifics.
       └─Todos => edit this
     ```
 
-    ![canvas](.lavagna/media/3f9a1c.png)
+    ![canvas](.lavagna/media/images/3f9a1c.png)
 
 ## What the agent checked first
 
@@ -94,7 +94,7 @@ not the React specifics.
 
     > ꩜ Question: should `Todo` also expose a delete affordance now, or is that a separate board?
 
-    ![canvas](.lavagna/media/3f9a1c.png)
+    ![canvas](.lavagna/media/images/3f9a1c.png)
 
 What changed and why it matters:
 

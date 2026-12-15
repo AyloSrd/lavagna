@@ -15,4 +15,20 @@ export class NoopMediaRepository implements MediaPort {
   async trash(_name: string): Promise<void> {
     throw new MediaUnavailableError();
   }
+
+  async imageTwin(): Promise<'absent'> {
+    return 'absent';
+  }
+
+  async copyToImages(): Promise<boolean> {
+    throw new MediaUnavailableError();
+  }
+
+  async removeLoose(): Promise<void> {
+    throw new MediaUnavailableError();
+  }
+
+  async insertInBoard(): Promise<never> {
+    throw new MediaUnavailableError();
+  }
 }

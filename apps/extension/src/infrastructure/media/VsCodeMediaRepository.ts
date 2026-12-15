@@ -1,13 +1,16 @@
 import * as crypto from 'crypto';
 import * as vscode from 'vscode';
-import { MediaPort } from '../../application/ports/MediaPort';
+import { ImageTwin, MediaPort } from '../../application/ports/MediaPort';
+import { Board } from '../../domain/boards/board';
+import { MediaFolder } from '../../domain/media/mediaLinks';
 import { log } from '../logging/log';
-import { assertMediaFile, MEDIA_DIR, realMediaDir } from '../paths/mediaPath';
-import { ContainmentError } from '../paths/realPath';
+import { assertMediaFile, copyIntoImages, IMAGES_PATH, imageTwin, realFolder, removeLooseTwin } from '../paths/mediaPath';
+import { assertRealPathInside, ContainmentError } from '../paths/realPath';
 import { createFileExclusive, inspectWriteTarget, WriteTarget } from '../paths/writeTarget';
 
 /**
- * Writes media files into `.lavagna/media/` within the workspace.
+ * Writes media files into `.lavagna/media/images/` within the workspace, and
+ * moves the ones saved loose in `.lavagna/media/` before that folder existed.
  *
  * The folder is part of the checkout, so a repository can plant anything in it
  * — and the file name is the hash of the bytes, which anyone can compute for
@@ -29,12 +32,12 @@ export class VsCodeMediaRepository implements MediaPort {
     if (!/^[a-z0-9]{1,8}$/i.test(ext)) {
       throw new Error('Refusing to write media with a suspicious extension.');
     }
-    const dir = vscode.Uri.joinPath(this._workspaceRoot, ...MEDIA_DIR);
+    const dir = vscode.Uri.joinPath(this._workspaceRoot, ...IMAGES_PATH);
     // Content-hashed name dedupes identical images and avoids collisions.
     const hash = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16);
     const name = `${hash}.${ext}`;
     const target = vscode.Uri.joinPath(dir, name);
-    const relative = [...MEDIA_DIR, name].join('/');
+    const relative = [...IMAGES_PATH, name].join('/');
 
     try {
       if (this._workspaceRoot.scheme === 'file') {
@@ -46,7 +49,7 @@ export class VsCodeMediaRepository implements MediaPort {
       if (error instanceof ContainmentError) {
         log(`media: ${error.message}`);
         throw new Error(
-          `Lavagna: refusing to write ${relative} — .lavagna/media must be a real folder inside the workspace, with no symbolic links, and the image path must be free or a plain file.`,
+          `Lavagna: refusing to write ${relative} — .lavagna/media and its images folder must be real folders inside the workspace, with no symbolic links, and the image path must be free or a plain file.`,
         );
       }
       throw error;
@@ -54,8 +57,8 @@ export class VsCodeMediaRepository implements MediaPort {
     return relative;
   }
 
-  async listFiles(): Promise<string[]> {
-    const dir = await this._guard(() => realMediaDir(this._localRoot()));
+  async listFiles(folder: MediaFolder = 'loose'): Promise<string[]> {
+    const dir = await this._guard(() => realFolder(this._localRoot(), folder));
     if (!dir) {
       return [];
     }
@@ -64,9 +67,58 @@ export class VsCodeMediaRepository implements MediaPort {
     return entries.filter(([, type]) => type === vscode.FileType.File).map(([name]) => name);
   }
 
-  async trash(name: string): Promise<void> {
-    const target = await this._guard(() => assertMediaFile(name, this._localRoot()));
+  async trash(name: string, folder: MediaFolder = 'loose'): Promise<void> {
+    const target = await this._guard(() => assertMediaFile(name, this._localRoot(), folder));
     await vscode.workspace.fs.delete(vscode.Uri.file(target), { useTrash: true });
+  }
+
+  async imageTwin(name: string): Promise<ImageTwin> {
+    return (await this._guard(() => imageTwin(name, this._localRoot()))).twin;
+  }
+
+  async copyToImages(name: string): Promise<boolean> {
+    return this._guard(() => copyIntoImages(name, this._localRoot()));
+  }
+
+  async removeLoose(name: string): Promise<void> {
+    await this._guard(() => removeLooseTwin(name, this._localRoot()));
+  }
+
+  /**
+   * Through the editor, not the disk: a WorkspaceEdit keeps an open editor and
+   * its undo stack in step, where a raw write would clash with unsaved edits.
+   * A board with unsaved edits is left for the user to save.
+   */
+  async insertInBoard(
+    board: Board,
+    text: string,
+    plan: (current: string) => number[],
+  ): Promise<{ inserted: number; dirty: boolean }> {
+    // As for images, nothing is written through a link. (listAll refused non-files.)
+    try {
+      await assertRealPathInside(board.fsPath, this._localRoot(), { allowSymlinks: false });
+    } catch (error) {
+      if (error instanceof ContainmentError) {
+        log(`media: ${error.message}`);
+        throw new Error('it is a symbolic link or not inside the workspace, so it was not edited');
+      }
+      throw error;
+    }
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(board.fsPath));
+    const offsets = plan(doc.getText());
+    // Dirty even with nothing to insert: the file on disk may still hold old links.
+    const dirty = doc.isDirty;
+    const edit = new vscode.WorkspaceEdit();
+    for (const offset of offsets) {
+      edit.insert(doc.uri, doc.positionAt(offset), text);
+    }
+    if (offsets.length > 0 && !(await vscode.workspace.applyEdit(edit))) {
+      throw new Error('the editor refused the edit');
+    }
+    if (offsets.length > 0 && !dirty && !(await doc.save())) {
+      throw new Error('the board could not be saved');
+    }
+    return { inserted: offsets.length, dirty };
   }
 
   /**
@@ -87,7 +139,7 @@ export class VsCodeMediaRepository implements MediaPort {
       if (error instanceof ContainmentError) {
         log(`media: ${error.message}`);
         throw new Error(
-          'Lavagna: refusing to clean media — .lavagna/media must be a real folder inside the workspace, with no symbolic links, and only image files directly in it are removed.',
+          'Lavagna: refusing to touch media — .lavagna/media and its images folder must be real folders inside the workspace, with no symbolic links, and only image files directly in them are moved or removed.',
         );
       }
       throw error;
