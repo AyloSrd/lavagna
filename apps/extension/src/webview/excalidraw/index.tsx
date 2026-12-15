@@ -27,8 +27,12 @@ const style = document.createElement('style');
 style.textContent = `${excalidrawCss.split('url("./fonts/').join(`url("${assetPath}fonts/`)}
 .excalidraw .App-toolbar__extra-tools-dropdown .dropdown-menu-item-base[data-testid="toolbar-embeddable"] { display: none; }
 .excalidraw .OverwriteConfirm__Actions { display: none; }
-.lavagna-add-png { height: 2.25rem; padding: 0 0.75rem; border: none; border-radius: 0.5rem; cursor: pointer;
+.lavagna-add-png { display: inline-flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap;
+  height: 2.25rem; padding: 0 0.75rem; border: none; border-radius: 0.5rem; cursor: pointer;
   font: inherit; font-size: 0.875rem; color: var(--color-surface-lowest); background: var(--color-primary); }
+.lavagna-add-png--compact { width: 2.25rem; padding: 0; justify-content: center; }
+.excalidraw .lavagna-add-png--mobile { position: absolute; top: calc(5rem - var(--editor-container-padding));
+  right: calc(2.5rem - var(--editor-container-padding)); }
 .lavagna-add-png:hover { background: var(--color-primary-darker); }`;
 document.head.appendChild(style);
 

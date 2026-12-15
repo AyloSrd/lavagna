@@ -189,10 +189,8 @@ export function ExcalidrawApp({ init, post, subscribe }: Props) {
         // the clipboard are the ways out.
         UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false, saveAsImage: false } }}
         validateEmbeddable={() => false}
-        renderTopRightUI={() => (
-          <button className="lavagna-add-png" title="Add to lavagna as png (Shift+Alt+L)" onClick={() => void addPng()}>
-            Add to lavagna as png
-          </button>
+        renderTopRightUI={(isMobile, appState) => (
+          <AddPngButton mobile={isMobile} compact={isMobile || appState.width < COMPACT_BELOW} onPress={() => void addPng()} />
         )}
         onChange={(elements, appState, files) => {
           // Cmd/Ctrl+Shift+E still opens the (hidden) export dialog's state.
@@ -218,5 +216,32 @@ export function ExcalidrawApp({ init, post, subscribe }: Props) {
         }}
       />
     </div>
+  );
+}
+
+/** Below this canvas width the button shows only its icon, so it never clips. */
+const COMPACT_BELOW = 1000;
+
+/**
+ * In Excalidraw's mobile layout the top-right slot sits after the shapes
+ * toolbar, which already fills the row; there the button floats beside the
+ * column of small tools on the right instead.
+ */
+function AddPngButton({ mobile, compact, onPress }: { mobile: boolean; compact: boolean; onPress: () => void }) {
+  return (
+    <button
+      className={`lavagna-add-png${compact ? ' lavagna-add-png--compact' : ''}${mobile ? ' lavagna-add-png--mobile' : ''}`}
+      title="Add to lavagna as png (Shift+Alt+L)"
+      aria-label="Add to lavagna as png"
+      onClick={onPress}
+    >
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7" />
+        <path d="M16 5h6M19 2v6" />
+        <path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21" />
+        <circle cx="9" cy="9" r="2" />
+      </svg>
+      {!compact && <span>Add to lavagna as png</span>}
+    </button>
   );
 }
