@@ -169,7 +169,12 @@ export function parseEr(text: string): ErData | null {
     }
     return null; // unrecognised line — refuse rather than drop it
   }
-  return sawHeader && !open ? data : null;
+  if (!sawHeader || open || data.entities.length + data.relationships.length > MAX_ITEMS) {
+    return null;
+  }
+  // A relationship can name an entity `class` or `style` mid-line; written back,
+  // that name starts a line the parser refuses. Refuse it here instead.
+  return data.entities.some((e) => UNSUPPORTED.test(e.name)) ? null : data;
 }
 
 /** Text safe inside a mermaid quoted string: no `"`, one line. */

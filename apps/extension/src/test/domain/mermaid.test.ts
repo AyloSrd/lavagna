@@ -28,10 +28,14 @@ suite('tryFromMermaid — headers and basics', () => {
     assert.deepStrictEqual(parse('  \n '), { ...EMPTY_FLOW });
   });
 
-  test('skips blank lines and %% comments', () => {
-    const f = parse('\n%% note\nflowchart TD\n\n  a --> b\n%% end\n');
+  test('skips blank lines', () => {
+    const f = parse('\n\nflowchart TD\n\n  a --> b\n\n');
     assert.ok(f);
     assert.strictEqual(f.nodes.length, 2);
+  });
+
+  test('a %% comment opens read-only: it would be lost on the first edit', () => {
+    assert.strictEqual(parse('\n%% note\nflowchart TD\n\n  a --> b\n%% end\n'), null);
   });
 
   test('bare id gets its own id as the label', () => {

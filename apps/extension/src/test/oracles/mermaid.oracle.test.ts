@@ -1,9 +1,10 @@
 // Oracle: the Mermaid flowchart / ER text round trip (webview/format/mermaid.ts, er.ts). Authority: the INVARIANT and header
-// comments of those files. Limits: fences < 100 KB, no sequence diagrams, `%%` only checked as ignored (flow) / refused (ER).
+// comments of those files. Limits: fences < 100 KB, no sequence diagrams; a `%%` line is refused (read-only) in both.
 //  1. flow round trip: tryFromMermaid(toMermaid(g), g) is g, labels tidied (newline run -> one space, trimmed, empty node label
 //     -> id, empty edge label -> none); never null, never a changed graph. Fresh nodes get distinct finite layered slots.
-//  2. flow text: accepted syntax (chains, `&`, pipe/inline labels, unquoted labels, comments) parses to the plain reading and
-//     re-serialises stably; unsupported statements (subgraph, classDef, :::, half-quoted labels...) give null.
+//  2. flow text: accepted syntax (chains, `&`, pipe/inline labels, unquoted labels) parses to the plain reading and
+//     re-serialises stably; unsupported statements (subgraph, classDef, :::, half-quoted labels, `%%`...) give null.
+//     A graph that uses a reserved word (end, class, style...) as a node id gives null, so it is never written back.
 //  3. ER round trip: parseEr(toEr(d)) is d in canonical form (cleaned labels, key order, related entities first), toEr is stable
 //     on the second pass, indentation is ignored, `%%`/unsupported lines/bad blocks give null. 4. dispatch follows the first
 //     non-blank, non-`%%` line. 5. caps: at the cap (100 KB, 2000 nodes, 4000 edges, 2000 attributes) editable, one past null.
@@ -18,7 +19,7 @@ const run = (f: () => unknown) => { try { const v = f(); return v === undefined 
 const at = (o: ReadonlyArray<Observation>, cp: string) => o.find((x) => x.checkpoint === cp)?.value;
 const ins = (l: string[], i: number, x: string) => [...l.slice(0, i), x, ...l.slice(i)];
 const pick = <T>(xs: readonly T[]) => fc.constantFrom(...xs);
-const piece = pick(['', ' ', '"', '|', '[', ']', '(', ')', '{', '}', '>', '/', '\\', '#', '%%', ':::', '&', '-->', 'end', 'x', 'é', '😀', '\n', '\t', ' ', '&amp;']);
+const piece = pick(['', ' ', '"', '|', '[', ']', '(', ')', '{', '}', '>', '/', '\\', '#', '%%', ':::', '&', '-->', 'end', 'x', 'é', '😀', '\n', '\t', ' ', '&amp;', '&quot;', 'R&D']);
 const text = (p: fc.Arbitrary<string>) => fc.array(p, { maxLength: 5 }).map((a) => a.join('')), awkward = text(piece);
 const tidy = (l: string) => l.replace(/\s*\n\s*/g, ' ').trim(); // flow: newline runs collapse, ends trimmed
 const BR: Record<MermaidShape, [string, string]> = {
@@ -49,7 +50,7 @@ const layoutOk = (g: FlowData, f: FlowData) => { // distinct finite slots; if ev
 const noXY = (g: FlowData | null) => (g && typeof g === 'object' ? plain({ ...g, nodes: g.nodes.map(({ x, y, ...n }) => n) }) : g);
 oracleProperty({
   id: 'flow round trip',
-  law: { statement: 'tryFromMermaid(toMermaid(g), g) is g (labels tidied), and the same without prev apart from x/y', authority: 'INVARIANT in mermaid.ts', limits: 'ids outside the reserved statements; no literal &quot; in labels (see test.fails)' },
+  law: { statement: 'tryFromMermaid(toMermaid(g), g) is g (labels tidied), and the same without prev apart from x/y', authority: 'INVARIANT in mermaid.ts', limits: 'ids outside the reserved words (a regression test below covers those)' },
   owns: ['src/webview/format/mermaid.ts'],
   histories: { arbitrary: graph(id, awkward), runs: 300, fixedSeeds: [1, 2] },
   model: (g) => flowExpected(g),
@@ -65,14 +66,15 @@ const oneLine = awkward.map((s) => s.replace(/\n/g, ' ')); // a raw newline woul
 const lbl = fc.oneof(oneLine.map((t) => ({ t, q: true })), pick(['', 'a', 'b c', ' d ']).map((t) => ({ t, q: false })));
 const ref = fc.record({ id, decl: fc.option(fc.record({ shape, l: lbl }), { nil: undefined }) });
 const hop = fc.record({ stroke, arrow, how: pick(['plain', 'pipe', 'quoted', 'inline']), l: pick(['a', 'b c']), q: oneLine });
-const stmt = fc.record({ groups: fc.array(fc.array(ref, { minLength: 1, maxLength: 2 }), { minLength: 1, maxLength: 3 }), hops: fc.array(hop, { minLength: 2, maxLength: 2 }), noise: pick(['', '%% hi', '  ', '%% a --> b']) });
-const BAD = ['subgraph s', 'end', 'classDef x fill:#f00', 'class a b', 'style a fill:#f00', 'linkStyle 0 stroke:red', 'click a href "x"', 'direction LR', 'accTitle: t', 'a:::cls', 'a --o b', 'a --x b', 'a <--> b', 'a -->|"x b', 'a["x', 'a["x"b', 'a(x(y))', 'a b', 'a -- x b', 'a --> ', 'a --> b;'];
+const stmt = fc.record({ groups: fc.array(fc.array(ref, { minLength: 1, maxLength: 2 }), { minLength: 1, maxLength: 3 }), hops: fc.array(hop, { minLength: 2, maxLength: 2 }), noise: pick(['', '  ']) });
+const BAD = ['%% hi', '%% a --> b', 'a --> end', 'class --> b', 'subgraph s', 'end', 'classDef x fill:#f00', 'class a b', 'style a fill:#f00', 'linkStyle 0 stroke:red', 'click a href "x"', 'direction LR', 'accTitle: t', 'a:::cls', 'a --o b', 'a --x b', 'a <--> b', 'a -->|"x b', 'a["x', 'a["x"b', 'a(x(y))', 'a b', 'a -- x b', 'a --> ', 'a --> b;'];
 const PLAIN = { normal: ['-->', '---'], dotted: ['-.->', '-.-'], thick: ['==>', '==='] } as const;
+const q = (t: string) => t.replace(/&(?=(?:quot|amp);)/g, '&amp;').replace(/"/g, '&quot;'); // what a writer escapes inside quotes
 const renderHop = (h: Val<typeof hop>) => {
-  const op = PLAIN[h.stroke][h.arrow === 'point' ? 0 : 1], label = h.how === 'pipe' ? `|${h.l}|` : h.how === 'quoted' ? `|"${h.q.replace(/"/g, '&quot;')}"|` : '';
+  const op = PLAIN[h.stroke][h.arrow === 'point' ? 0 : 1], label = h.how === 'pipe' ? `|${h.l}|` : h.how === 'quoted' ? `|"${q(h.q)}"|` : '';
   return h.how === 'inline' ? `${{ normal: '--', dotted: '-.', thick: '==' }[h.stroke]} ${h.l} ${h.stroke === 'dotted' ? op.slice(1) : op}` : op + label;
 };
-const renderRef = (r: Val<typeof ref>) => r.id + (r.decl ? BR[r.decl.shape][0] + (r.decl.l.q ? `"${r.decl.l.t.replace(/"/g, '&quot;')}"` : r.decl.l.t) + BR[r.decl.shape][1] : '');
+const renderRef = (r: Val<typeof ref>) => r.id + (r.decl ? BR[r.decl.shape][0] + (r.decl.l.q ? `"${q(r.decl.l.t)}"` : r.decl.l.t) + BR[r.decl.shape][1] : '');
 oracleProperty({
   id: 'flow text dialect',
   law: { statement: 'accepted flowchart text parses to the plain reading (first-appearance node order, last declaration wins, & multiplies), and re-serialising re-parses identically', authority: 'mermaid.ts header comment', limits: 'only these syntaxes; unsupported statements are not generated' },
@@ -97,7 +99,7 @@ oracleProperty({
   },
   check: (_p, o, want) => differs('parsed', 'plain reading', at(o, 'parsed'), want) ?? differs('stable', 'reserialise is stable', at(o, 'stable'), at(o, 'first')) ?? differs('bad', 'unsupported statements are read-only', at(o, 'bad'), null) ?? pass,
 });
-// Law 3. ER. Names follow NAME/WORD; the bug pins below cover the reserved names.
+// Law 3. ER. Names follow NAME/WORD; reserved names are covered by the regressions below.
 const ER_RESERVED = ['direction', 'classDef', 'class', 'style', 'title', 'accTitle', 'accDescr'];
 const ename = fc.oneof(pick(['erDiagram', 'end', 'PK', 'subgraph', 'a-b', '_']), fc.stringMatching(/^[A-Za-z_][A-Za-z0-9_-]{0,5}$/)).filter((s) => !ER_RESERVED.includes(s));
 const word = fc.oneof(pick(['PK', 'int', 'varchar(255)', 'a[]']), fc.stringMatching(/^[A-Za-z_][A-Za-z0-9_\-[\]()]{0,5}$/));
@@ -117,7 +119,7 @@ const erExpected = (d: ErData) => {
 };
 oracleProperty({
   id: 'er round trip',
-  law: { statement: 'parseEr(toEr(d)) is d in canonical form; toEr is a fixed point after one pass; layout noise is ignored; a %% line gives null', authority: 'er.ts header comment', limits: 'WORD/NAME grammar; reserved entity names are pinned below' },
+  law: { statement: 'parseEr(toEr(d)) is d in canonical form; toEr is a fixed point after one pass; layout noise is ignored; a %% line gives null', authority: 'er.ts header comment', limits: 'WORD/NAME grammar; reserved entity names are covered below' },
   owns: ['src/webview/format/er.ts'],
   histories: { arbitrary: fc.record({ d: erData(ename), pad: fc.nat(3), comment: fc.nat(20), bad: pick(UNSUP), tail: pick(TAIL) }), runs: 300, fixedSeeds: [1, 2] },
   model: ({ d }) => erExpected(d),
@@ -154,9 +156,9 @@ const rep = (n: number, f: (i: number) => string) => Array.from({ length: n }, (
 const LIMIT = { nodes: 2000, nodeEdge: 2000, edges: 4000, bytes: 100000, attrs: 2000, erBytes: 100000, items: 2000 };
 oracleProperty({
   id: 'size caps',
-  law: { statement: 'a fence within the cap parses; one past it is read-only (null)', authority: 'MAX_* constants in mermaid.ts and er.ts', limits: 'ER entity count is pinned separately: it admits one more than MAX_ITEMS' },
+  law: { statement: 'a fence within the cap parses; one past it is read-only (null)', authority: 'MAX_* constants in mermaid.ts and er.ts', limits: 'the ER item count is checked at MAX_ITEMS and MAX_ITEMS + 1' },
   owns: ['src/webview/format/mermaid.ts#tryFromMermaid', 'src/webview/format/er.ts#parseEr'],
-  histories: (Object.entries(LIMIT).flatMap(([k, n]) => (k === 'items' ? [n, n + 2] : [n, n + 1]).map((m) => ({ k: k as keyof typeof LIMIT, n: m })))),
+  histories: (Object.entries(LIMIT).flatMap(([k, n]) => [n, n + 1].map((m) => ({ k: k as keyof typeof LIMIT, n: m })))),
   model: ({ k, n }) => n <= LIMIT[k],
   driver: ({ k, n }, observe) => {
     const nodes = `flowchart TD\n${rep(n, (i) => `n${i}`)}`, er = { attrs: `erDiagram\nA {\n${rep(n, (i) => `int a${i}`)}\n}`, erBytes: 'erDiagram' + ' '.repeat(n - 9), items: `erDiagram\n${rep(n, (i) => `E${i}`)}` };
@@ -165,10 +167,24 @@ oracleProperty({
   },
   check: (_p, o, want) => differs('parsed', 'cap', at(o, 'parsed'), want) ?? pass,
 });
-// Bugs found (kept failing on purpose, so the suite stays green until they are fixed).
+// Regressions for the bugs this oracle found (all fixed).
 const trip = (g: FlowData) => { expect(flowTrip(g)).toEqual(flowExpected(g)); };
-test.fails('BUG mermaid.ts UNSUPPORTED_STMT: toMermaid emits ids (end, class, style...) its own parser rejects', () => fc.assert(fc.property(graph(pick(RESERVED), awkward), trip)));
-test.fails('BUG mermaid.ts esc/unesc: a literal "&quot;" in a label comes back as a double quote', () => fc.assert(fc.property(graph(id, text(fc.oneof(piece, pick(['&quot;'])))), trip)));
-test.fails('BUG mermaid.ts: %% comments are accepted by the flow parser, then dropped on the first edit (ER refuses them)', () => { expect(toMermaid(tryFromMermaid('flowchart TD\n  %% keep me\n  a --> b')!)).toContain('%% keep me'); });
-test.fails('BUG er.ts MAX_ITEMS: 2001 entities are accepted (the check runs before the item is added)', () => { expect(parseEr(`erDiagram\n${rep(2001, (i) => `E${i}`)}`)).toBeNull(); });
-test.fails('BUG er.ts UNSUPPORTED: entity names such as class, style, title, direction make toEr output unreadable', () => fc.assert(fc.property(erData(pick(ER_RESERVED)), (d) => { expect(plain(parseEr(toEr(d)))).toEqual(erExpected(d)); })));
+test('reserved node ids (end, class, style...) are refused, never written back unreadable', () => {
+  fc.assert(fc.property(graph(pick(RESERVED), awkward), (g) => { expect(flowTrip(g)).toBeNull(); }));
+  expect(tryFromMermaid('flowchart TD\n  a --> end')).toBeNull();
+});
+test('a literal "&quot;" in a label round-trips, and R&D is written unchanged', () => {
+  fc.assert(fc.property(graph(id, text(fc.oneof(piece, pick(['&quot;', '&amp;quot;'])))), trip));
+  expect(toMermaid({ direction: 'TD', nodes: [{ id: 'a', shape: 'square', label: 'R&D', x: 0, y: 0 }], edges: [] })).toContain('a["R&D"]');
+});
+test('a %% comment makes a flowchart read-only instead of being dropped on save', () => {
+  expect(tryFromMermaid('flowchart TD\n  %% keep me\n  a --> b')).toBeNull();
+});
+test('ER: 2000 entities are editable, 2001 are read-only', () => {
+  expect(parseEr(`erDiagram\n${rep(2000, (i) => `E${i}`)}`)).not.toBeNull();
+  expect(parseEr(`erDiagram\n${rep(2001, (i) => `E${i}`)}`)).toBeNull();
+});
+test('ER: reserved entity names (class, style, title...) are refused, never written back unreadable', () => {
+  fc.assert(fc.property(erData(pick(ER_RESERVED)), (d) => { expect(parseEr(toEr(d))).toBeNull(); }));
+  expect(parseEr('erDiagram\n  A ||--o{ class : has')).toBeNull();
+});

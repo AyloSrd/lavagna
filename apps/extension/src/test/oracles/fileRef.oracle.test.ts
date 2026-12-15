@@ -9,7 +9,8 @@
 //  R2 partitionPicks: pinned = the picks in insertion order, even if they match nothing or are not
 //     in paths; rest = R1 over the paths that are not picked (picks excluded BEFORE the cap).
 //  F1 formatFileRef: the visible path is the input with \ -> / and control chars, [ ] ` -> _.
-//     The target is that path + #L<s>, #L<s>-L<e> or #L1, wrapped in <...> iff it has space ( ) < >.
+//     The target is that path with % < > percent-encoded, + #L<s>, #L<s>-L<e> or #L1, wrapped in
+//     <...> iff it has space ( ).
 //  F2 round trip: parseFileRefTarget(target) returns exactly the displayed path (so the link opens
 //     the file the text names) and the ref's lines ({1,1} for a whole-file ref).
 // LIMITS: scoring is greedy, not best-alignment. Paths are < 100 chars, so the 0.01 length term is a
@@ -127,9 +128,9 @@ oracleProperty({
 const chars = (cs: string[], max: number) => fc.array(fc.constantFrom(...cs), { maxLength: max }).map((c) => c.join(''), (s) => [...(s as string)]);
 type Lines = { start: number; end: number };
 interface Ref { path: string; lines?: Lines; tpath: string; wrap: boolean; frag: string }
-// Exclusion: no < or > in `path` (see the BUG below). `tpath` never holds a newline, which `.` rejects.
+// `tpath` never holds a newline, which `.` rejects.
 const refArb: fc.Arbitrary<Ref> = fc.record({
-  path: chars(['a', 'b', '/', '\\', ' ', '(', ')', '[', ']', '`', '\n', '\x07', '#', 'L', '1', '-', '.', 'é'], 10),
+  path: chars(['a', 'b', '/', '\\', ' ', '(', ')', '[', ']', '`', '\n', '\x07', '#', 'L', '1', '-', '.', 'é', '<', '>', '%', '3', 'C'], 10),
   lines: fc.option(
     fc.record({ start: fc.integer({ min: 1, max: 5000 }), span: fc.nat(50) }).map(
       (r) => ({ start: r.start, end: r.start + r.span }),
@@ -146,21 +147,22 @@ const MAX = 9007199254740991n;
 // out-of-range fragment (s < 1, e < s, or not a safe integer) is dropped but the path is kept.
 const parseModel = (target: string) => {
   const u = target.replace(/^</, '').replace(/>$/, '');
+  const dec = (p: string) => p.replace(/%(25|3C|3E)/gi, (c) => ({ '%25': '%', '%3C': '<', '%3E': '>' })[c.toUpperCase()]!);
   for (let k = 0; k <= u.length; k++) {
     const m = /^(?:#L(\d+)(?:-L(\d+))?)?$/.exec(u.slice(k));
     if (!m) {continue;}
     if (k === 0) {return null;}
-    if (!m[1]) {return { path: u.slice(0, k) };}
+    if (!m[1]) {return { path: dec(u.slice(0, k)) };}
     const [s, e] = [BigInt(m[1]), BigInt(m[2] ?? m[1])];
-    return s >= 1n && e >= s && e <= MAX ? { path: u.slice(0, k), lines: { start: Number(s), end: Number(e) } } : { path: u.slice(0, k) };
+    return s >= 1n && e >= s && e <= MAX ? { path: dec(u.slice(0, k)), lines: { start: Number(s), end: Number(e) } } : { path: dec(u.slice(0, k)) };
   }
   return null;
 };
 const refModel = (r: Ref) => {
   const path = r.path.replace(/\\/g, '/').replace(/[\x00-\x1f\x7f[\]`]/g, '_');
   const { start, end } = r.lines ?? { start: 1, end: 1 };
-  const target = path + (start === end ? `#L${start}` : `#L${start}-L${end}`);
-  const wrapped = /[ ()<>]/.test(target) ? `<${target.replace(/[<>]/g, '_')}>` : target;
+  const target = [...path].map((c) => ({ '%': '%25', '<': '%3C', '>': '%3E' })[c] ?? c).join('') + (start === end ? `#L${start}` : `#L${start}-L${end}`);
+  const wrapped = /[ ()]/.test(target) ? `<${target}>` : target;
   const suffix = r.lines ? `:${start}${start === end ? '' : '-' + end}` : '';
   const raw = r.wrap ? `<${r.tpath}${r.frag}>` : r.tpath + r.frag;
   return { link: `[@${path}${suffix}](${wrapped})`, path, lines: { start, end }, raw, parsedRaw: parseModel(raw) };
@@ -171,10 +173,10 @@ const roundTrip = (r: { path: string; lines?: Lines }) => {
 };
 oracleProperty({
   id: 'file reference format and round trip',
-  law: { statement: 'F1, F2 and F3 in the file header.', authority: 'fileRef.ts doc comments', limits: 'Paths without < or > (known bug); formatted lines satisfy 1 <= start <= end; parse unwraps a leading < and a trailing > independently.' },
+  law: { statement: 'F1, F2 and F3 in the file header.', authority: 'fileRef.ts doc comments', limits: 'Formatted lines satisfy 1 <= start <= end; parse unwraps a leading < and a trailing > independently.' },
   owns: ['src/domain/references/fileRef.ts'],
   work: { ratio: 1.02 },
-  histories: { arbitrary: refArb.filter((r) => !/[<>]/.test(r.path)), runs: 300, fixedSeeds: [1, 2] },
+  histories: { arbitrary: refArb, runs: 300, fixedSeeds: [1, 2] },
   model: refModel,
   driver: (p, observe) => {
     observe('ref', attempt(() => roundTrip(p)));
@@ -192,9 +194,10 @@ oracleProperty({
   calibrations: [{ name: 'target loses its line', law: 'F2', corrupt: (t) => [{ checkpoint: 'ref', value: { ...(t[0]!.value as object), parsed: null } }, t[1]!] }],
 });
 
-// BUG fileRef.ts:52: '<' or '>' in a path is rewritten to '_' in the target only, so the link
-// opens a different file than its text names. `refArb` excludes them; this is the repro.
-it.fails('BUG fileRef.ts:52: a path with < or > round-trips to a different path', () => {
-  const r = roundTrip({ path: 'a<b.ts' });
-  if (r.parsed?.path !== 'a<b.ts') {throw new Error(`target opens ${r.parsed?.path}`);}
+// Regression (was: '<' or '>' became '_' in the target only, so the link opened another file).
+it('a path with < > or % round-trips to the same path', () => {
+  for (const path of ['a<b.ts', 'x>y/z.md', '100%.md', 'lit%3C.ts']) {
+    const r = roundTrip({ path });
+    if (r.parsed?.path !== path) {throw new Error(`${path}: target opens ${r.parsed?.path}`);}
+  }
 });
