@@ -1,5 +1,18 @@
 # Change Log
 
+## 0.6.2
+
+### Changed
+
+- **Excalidraw: Add to lavagna as png** is greyed out until a shape or an
+  image is selected; its tooltip says so.
+- Marketplace keywords: *whiteboard*, *blackboard*.
+
+### Fixed
+
+- **Excalidraw:** an image opened from a board link showed as a grey
+  placeholder until the mouse moved.
+
 ## 0.6.1
 
 ### Changed
