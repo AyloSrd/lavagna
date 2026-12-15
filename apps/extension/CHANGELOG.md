@@ -1,5 +1,12 @@
 # Change Log
 
+## 0.6.3
+
+### Changed
+
+- README: now says Lavagna has no AI of its own, so you use your IDE's assistant
+  at no additional cost; the agent-skills paragraph is gone.
+
 ## 0.6.2
 
 ### Changed
