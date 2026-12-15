@@ -132,7 +132,7 @@ the licence indicated; the full licence texts follow.
 | sliced | 1.0.1 | MIT |
 | source-map-js | 1.2.2 | BSD-3-Clause |
 | to-regex-range | 5.0.1 | MIT |
-| tslib | 2.8.1 | 0BSD |
+| tslib | 2.9.1 | 0BSD |
 | tunnel-rat | 0.1.2 | MIT |
 | use-callback-ref | 1.3.3 | MIT |
 | use-sidecar | 1.1.3 | MIT |
@@ -4954,7 +4954,7 @@ THE SOFTWARE.
 
 ---
 
-## tslib@2.8.1
+## tslib@2.9.1
 
 https://www.typescriptlang.org/
 
