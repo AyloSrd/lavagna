@@ -56,7 +56,9 @@ suite('block labels', () => {
     await vscode.commands.executeCommand('lavagna.editBlock', doc.uri, { kind: 'mermaid', indexOfKind: 0 });
     const tab = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs)
       .find((t) => t.input instanceof vscode.TabInputWebview && t.input.viewType.includes('lavagna.blockEditor'));
-    for (let i = 0; i < 50 && !tab(); i++) {
+    // The panel opens as "Lavagna" and is renamed once the block is read, so
+    // wait for the rename itself, not just for the tab.
+    for (let i = 0; i < 50 && !tab()?.label.startsWith('ER diagram #1'); i++) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.ok(tab()?.label.startsWith('ER diagram #1'), tab()?.label);
