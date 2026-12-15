@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { parseBlocks } from '../../domain/blocks/parseBlocks';
-import { KIND_LABEL, isEditableBlock } from '../selectors';
+import { blockLabel, isEditableBlock } from '../selectors';
 
 /** Command-link hover anywhere inside an editable block — for users who disable CodeLens. */
 export class BlockHoverProvider implements vscode.HoverProvider {
@@ -19,7 +19,7 @@ export class BlockHoverProvider implements vscode.HoverProvider {
       JSON.stringify([doc.uri.toString(), { kind: block.kind, indexOfKind: block.indexOfKind }]),
     );
     const md = new vscode.MarkdownString(
-      `[$(edit) Edit ${KIND_LABEL[block.kind]} visually](command:lavagna.editBlock?${args})`,
+      `[$(edit) Edit ${blockLabel(block)} visually](command:lavagna.editBlock?${args})`,
       true,
     );
     md.isTrusted = { enabledCommands: ['lavagna.editBlock'] };

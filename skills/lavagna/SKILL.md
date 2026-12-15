@@ -1,6 +1,6 @@
 ---
 name: lavagna
-description: Treats a Lavagna board (a *.lavagna.md markdown file under .lavagna/) as the shared working surface for a plan, prompt or spec. Answers in chat and, in the same turn, rewrites the board in place as the living plan, using the blocks Lavagna renders (fenced tree outlines with NEW/edit/delete notes, GFM tables, mermaid flowcharts and sequence diagrams, checklists, [@path:lines](path#Lx-Ly) file references). Use whenever the user opens, attaches, pastes or mentions a .lavagna.md file or the .lavagna/ folder, says "board" or "lavagna" about a file in .lavagna/, types /lavagna, or wants to iterate on a plan kept in a board, even when they only ask a question about it.
+description: Treats a Lavagna board (a *.lavagna.md markdown file under .lavagna/) as the shared working surface for a plan, prompt or spec. Answers in chat and, in the same turn, rewrites the board in place as the living plan, using the blocks Lavagna renders (fenced tree outlines with NEW/edit/delete notes, GFM tables, mermaid flowcharts, sequence and ER diagrams, checklists, [@path:lines](path#Lx-Ly) file references). Use whenever the user opens, attaches, pastes or mentions a .lavagna.md file or the .lavagna/ folder, says "board" or "lavagna" about a file in .lavagna/, types /lavagna, or wants to iterate on a plan kept in a board, even when they only ask a question about it.
 license: MIT
 allowed-tools:
   - Read
@@ -10,7 +10,7 @@ allowed-tools:
   - Write
   - MultiEdit
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # Lavagna boards
@@ -79,17 +79,41 @@ row. Good for schemas, option comparisons, message contracts.
 ### Mermaid (fenced `mermaid`)
 
 The diagram type goes on the first line of the fence: `flowchart TD` (or `LR`,
-`BT`, `RL`, `TB`) or `sequenceDiagram`. Flowchart nodes get an id and a quoted
-label, `a["Start"] --> b["End"]`; sequence diagrams declare `participant` or
-`actor` lines first. The statements below still render but make the block
-read-only in the visual editor, so leave them out unless the diagram needs
-them:
+`BT`, `RL`, `TB`), `sequenceDiagram` or `erDiagram`. Flowchart nodes get an id
+and a quoted label, `a["Start"] --> b["End"]`; sequence diagrams declare
+`participant` or `actor` lines first. ER diagrams use exactly this grammar:
+
+```mermaid
+erDiagram
+  CUSTOMER ||--o{ ORDER : places
+  ORDER }|..|| LINE-ITEM : "is part of"
+  CUSTOMER {
+    string id PK
+    string email UK "login"
+  }
+```
+
+- entity names: letters, digits, `_`, `-`, not starting with a digit;
+- relationship: `A <left><line><right> B : label`, left `|o` `||` `}o` `}|`,
+  right `o|` `||` `o{` `|{`, line `--` (identifying) or `..` (non-identifying),
+  label one word or `"quoted"`;
+- attribute block `NAME {` … `}`, one `type name` per line (letters, digits,
+  `_`, `-`, `[]`, `()`, e.g. `varchar(255) note`), then optional keys
+  `PK`, `FK`, `UK` (comma-separated) and an optional `"comment"`;
+- a lone `NAME` line declares an entity with no attributes.
+
+The statements below still render but make the block read-only in the visual
+editor, so leave them out unless the diagram needs them:
 
 - flowcharts: `subgraph`, `classDef`, `class` and `:::` annotations, `style`,
   `linkStyle`, `click`, `direction`, `accTitle`, `accDescr`, and
   bidirectional, cross or circle arrows;
 - sequence diagrams: `box`, `link`, `links`, `properties`, `create`,
-  `destroy`, `rect`, `style`, `classDef`, `accTitle`, `accDescr`.
+  `destroy`, `rect`, `style`, `classDef`, `accTitle`, `accDescr`;
+- ER diagrams: anything outside the grammar above, such as `direction`,
+  aliases `a["Alias"]`, quoted entity names, word cardinalities
+  (`one or more`), `classDef`, `class`, `style`, `:::`, and `%%` comment
+  lines.
 
 ### File references
 
@@ -152,6 +176,7 @@ Lean toward concrete artifacts the user can edit visually:
 | Behaviour | pseudocode or a slim real-code sketch in a language fence |
 | Flows, lifecycles | mermaid `flowchart` or `sequenceDiagram` |
 | Data, options, contracts | GFM table |
+| Data models, database schemas | mermaid `erDiagram` |
 | Work left | `- [ ]` checklist |
 | Where it lives in the repo | file references with `#L` anchors |
 | Open questions | `> ꩜ Question: …` blockquote |

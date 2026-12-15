@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { parseBlocks } from '../../domain/blocks/parseBlocks';
 import { BlockRef } from '../../domain/blocks/types';
-import { KIND_LABEL, isEditableBlock } from '../selectors';
+import { blockLabel, isEditableBlock } from '../selectors';
 
 /** "Edit <kind> · Lavagna" above the opening fence of each visually editable block. */
 export class BlockCodeLensProvider implements vscode.CodeLensProvider {
@@ -11,7 +11,7 @@ export class BlockCodeLensProvider implements vscode.CodeLensProvider {
       .map((b) => {
         const ref: BlockRef = { kind: b.kind, indexOfKind: b.indexOfKind };
         return new vscode.CodeLens(new vscode.Range(b.startLine, 0, b.startLine, 0), {
-          title: `Edit ${KIND_LABEL[b.kind]} · Lavagna`,
+          title: `Edit ${blockLabel(b)} · Lavagna`,
           command: 'lavagna.editBlock',
           arguments: [doc.uri, ref],
         });

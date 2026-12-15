@@ -17,7 +17,7 @@ import {
   WebviewToHost,
 } from '../shared/messages';
 import { BlockSessionTracker } from './BlockSessionTracker';
-import { KIND_LABEL } from './selectors';
+import { blockLabel } from './selectors';
 import { MAX_IMAGE_BASE64_CHARS, parseWebviewMessage } from './webviewMessages';
 
 export interface BlockEditorDeps {
@@ -126,7 +126,7 @@ export class BlockEditorPanel {
       },
     );
     this._session = { token, document, kind, meta, tracker };
-    const label = KIND_LABEL[kind] ?? kind;
+    const label = blockLabel(block);
     this._panel.title = `${label[0].toUpperCase()}${label.slice(1)} #${meta.ordinal} — ${meta.fileName}`;
     if (this._webviewReady) {
       void this._postInit();

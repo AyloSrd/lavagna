@@ -31,4 +31,35 @@ suite('block labels', () => {
     const lenses = new BlockCodeLensProvider().provideCodeLenses(doc);
     assert.deepStrictEqual(lenses.map((l) => l.command?.title), ['Edit tree · Lavagna']);
   });
+
+  test('mermaid blocks are named by their header: ER, sequence, flowchart', async () => {
+    const doc = await markdown(
+      '```mermaid\n%% entities\nerDiagram\n  A ||--o{ B : has\n```\n\n' +
+      '```mermaid\nsequenceDiagram\n  A->>B: hi\n```\n\n' +
+      '```mermaid\nflowchart TD\n  a --> b\n```\n',
+    );
+    const lenses = new BlockCodeLensProvider().provideCodeLenses(doc);
+    assert.deepStrictEqual(lenses.map((l) => l.command?.title), [
+      'Edit ER diagram · Lavagna',
+      'Edit sequence diagram · Lavagna',
+      'Edit flowchart · Lavagna',
+    ]);
+    const hover = (line: number) =>
+      (new BlockHoverProvider().provideHover(doc, new vscode.Position(line, 1))!.contents[0] as vscode.MarkdownString).value;
+    assert.ok(hover(2).includes('Edit ER diagram visually'), hover(2));
+    assert.ok(hover(7).includes('Edit sequence diagram visually'), hover(7));
+    assert.ok(hover(12).includes('Edit flowchart visually'), hover(12));
+  });
+
+  test('the editor tab is named the same way', async () => {
+    const doc = await markdown('```mermaid\nerDiagram\n  A ||--o{ B : has\n```\n');
+    await vscode.commands.executeCommand('lavagna.editBlock', doc.uri, { kind: 'mermaid', indexOfKind: 0 });
+    const tab = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs)
+      .find((t) => t.input instanceof vscode.TabInputWebview && t.input.viewType.includes('lavagna.blockEditor'));
+    for (let i = 0; i < 50 && !tab(); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.ok(tab()?.label.startsWith('ER diagram #1'), tab()?.label);
+    await vscode.window.tabGroups.close(tab()!);
+  });
 });

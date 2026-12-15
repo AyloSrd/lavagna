@@ -27,6 +27,12 @@ export const BLOCK_SNIPPETS: BlockSnippet[] = [
     body: '```mermaid\nsequenceDiagram\n  participant ${1:A}\n  participant ${2:B}\n  ${1:A}->>${2:B}: ${3:message}\n```\n',
   },
   {
+    key: 'er',
+    label: 'ER Diagram',
+    detail: 'mermaid erDiagram — editable visually',
+    body: '```mermaid\nerDiagram\n  ${1:CUSTOMER} ||--o{ ${2:ORDER} : ${3:places}\n  ${1:CUSTOMER} {\n    string id PK\n    string email\n  }\n  ${2:ORDER} {\n    string id PK\n    string customerId FK\n  }\n```\n',
+  },
+  {
     key: 'tree',
     label: 'Tree',
     detail: 'indented outline with connectors',

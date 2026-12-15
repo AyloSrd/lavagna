@@ -5,9 +5,10 @@ import { BlockSync } from './sync';
 import { ConflictBanner } from './components/ConflictBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CanvasEditor } from './editors/CanvasEditor';
+import { ErEditor } from './editors/ErEditor';
 import { FlowEditor } from './editors/FlowEditor';
 import { SequenceEditor } from './editors/SequenceEditor';
-import { mermaidKindOf } from './format/sequence';
+import { mermaidEditorFor } from './format/er';
 import { TableEditor } from './editors/TableEditor';
 import { TreeEditor } from './editors/TreeEditor';
 
@@ -128,8 +129,10 @@ function BlockSession({
             // One fence language, several diagram types — dispatch on the
             // header so a sequence diagram gets its own editor rather than
             // being refused by the flowchart parser.
-            mermaidKindOf(snap.content) === 'sequence' ? (
+            mermaidEditorFor(snap.content) === 'sequence' ? (
               <SequenceEditor {...editorProps} />
+            ) : mermaidEditorFor(snap.content) === 'er' ? (
+              <ErEditor {...editorProps} />
             ) : (
               <FlowEditor {...editorProps} />
             )

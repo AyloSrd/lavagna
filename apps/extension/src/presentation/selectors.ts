@@ -30,3 +30,26 @@ export const KIND_LABEL: Record<string, string> = {
   table: 'table',
   image: 'Canvas (deprecated)',
 };
+
+/** The first word of a mermaid block's first line that is not blank or a `%%` comment, lowercased. */
+export function mermaidHeader(content: string): string {
+  const first = content.split('\n').map((l) => l.trim()).find((l) => l !== '' && !l.startsWith('%%'));
+  return (first ?? '').split(/\s/)[0].toLowerCase();
+}
+
+/**
+ * What a block is called in "Edit <label> · Lavagna", its hover and its editor
+ * tab. Mermaid blocks are named by their header; any other diagram stays a flowchart.
+ */
+export function blockLabel(block: Pick<LavagnaBlock, 'kind' | 'content'>): string {
+  if (block.kind === 'mermaid') {
+    const header = mermaidHeader(block.content);
+    if (header === 'erdiagram') {
+      return 'ER diagram';
+    }
+    if (header === 'sequencediagram') {
+      return 'sequence diagram';
+    }
+  }
+  return KIND_LABEL[block.kind] ?? block.kind;
+}
