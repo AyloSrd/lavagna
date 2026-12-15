@@ -5,7 +5,7 @@ import { defineConfig } from 'vitest/config';
 // in src/test/*.integration.test.ts run under @vscode/test-cli instead.
 export default defineConfig({
   test: {
-    include: ['src/test/domain/**/*.test.ts'],
+    include: ['src/test/domain/**/*.test.ts', 'src/test/oracles/**/*.oracle.test.ts'],
     environment: 'node',
   },
 });

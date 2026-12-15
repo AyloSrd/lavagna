@@ -31,6 +31,17 @@ function fragment(lines?: RefLines): string {
   return lines.start === lines.end ? `#L${lines.start}` : `#L${lines.start}-L${lines.end}`;
 }
 
+const TARGET_ENCODE: Record<string, string> = { '%': '%25', '<': '%3C', '>': '%3E' };
+const TARGET_DECODE: Record<string, string> = { '%25': '%', '%3C': '<', '%3E': '>' };
+
+function encodeTargetPath(path: string): string {
+  return path.replace(/[%<>]/g, (c) => TARGET_ENCODE[c]!);
+}
+
+function decodeTargetPath(path: string): string {
+  return path.replace(/%(?:25|3C|3E)/gi, (c) => TARGET_DECODE[c.toUpperCase()]!);
+}
+
 function suffix(lines?: RefLines): string {
   if (!lines) {
     return '';
@@ -43,9 +54,13 @@ export function formatFileRef(relPath: string, lines?: RefLines): string {
   // which would break out of the markdown link and inject content — an
   // unclosed fence in a board is a data-loss trigger, not just a glitch.
   const path = toForwardSlashes(relPath).replace(UNSAFE_IN_LINK, '_');
-  const target = path + fragment(lines);
+  // `<` and `>` can't sit in an angle-wrapped target (and the link scanner
+  // excludes them on purpose), so they are percent-encoded, with `%` itself, and
+  // `parseFileRefTarget` decodes exactly these three: the link opens the file
+  // its text names.
+  const target = encodeTargetPath(path) + fragment(lines);
   // A markdown link target containing spaces or parens must be angle-wrapped.
-  const wrappedTarget = /[ ()<>]/.test(target) ? `<${target.replace(/[<>]/g, '_')}>` : target;
+  const wrappedTarget = /[ ()]/.test(target) ? `<${target}>` : target;
   // The `@` is display-only — it marks the text as a filesystem reference
   // (Cursor-style). The target stays clean so the link still resolves.
   return `[@${path}${suffix(lines)}](${wrappedTarget})`;
@@ -62,7 +77,8 @@ export function parseFileRefTarget(target: string): { path: string; lines?: RefL
   if (!m || !m[1]) {
     return null;
   }
-  const [, path, s, e] = m;
+  const [, encoded, s, e] = m;
+  const path = decodeTargetPath(encoded);
   if (!s) {
     return { path };
   }

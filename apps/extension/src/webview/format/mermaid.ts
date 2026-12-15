@@ -78,14 +78,17 @@ function esc(label: string): string {
   // A whitespace run that holds a newline collapses to one space; runs without
   // one are kept. (`/\s*\n\s*/g` says the same but is quadratic on a long run
   // of spaces with no newline, which a hand-written label can be.)
+  // `&` is escaped only where it would read back as an escape, so a literal
+  // `&quot;` survives and ordinary labels such as `R&D` are written unchanged.
   return label
+    .replace(/&(?=(?:quot|amp);)/g, '&amp;')
     .replace(/"/g, '&quot;')
     .replace(/\s+/g, (run) => (run.includes('\n') ? ' ' : run))
     .trim();
 }
 
 function unesc(label: string): string {
-  return label.replace(/&quot;/g, '"').trim();
+  return label.replace(/&(quot|amp);/g, (_, name: string) => (name === 'quot' ? '"' : '&')).trim();
 }
 
 const SHAPE_BRACKETS: Record<MermaidShape, [string, string]> = {
@@ -148,6 +151,9 @@ const OPENERS: { open: string; closers: { close: string; shape: MermaidShape }[]
 
 // Statements that exist in mermaid but can't round-trip through this model.
 const UNSUPPORTED_STMT = /^(subgraph\b|end\b|classDef\b|class\b|style\b|linkStyle\b|click\b|direction\b|accTitle\b|accDescr\b)/;
+// The same words as node ids: mermaid reads `end[...]` or `class[...]` as a
+// statement, so a graph that uses one can't be written back. Refuse it whole.
+const RESERVED_ID = /^(subgraph|end|classDef|class|style|linkStyle|click|direction|accTitle|accDescr)$/;
 
 const ID_RE = /^[A-Za-z0-9_]+/;
 
@@ -367,8 +373,11 @@ export function tryFromMermaid(text: string, prev: FlowData = EMPTY_FLOW): FlowD
 
   for (const raw of text.split('\n')) {
     const line = raw.trim();
-    if (!line || line.startsWith('%%')) {
+    if (!line) {
       continue;
+    }
+    if (line.startsWith('%%')) {
+      return null; // a comment would be lost on the first edit (as in ER blocks)
     }
     if (!direction) {
       const dm = /^(?:flowchart|graph)\s+(TD|TB|BT|RL|LR)\s*$/.exec(line);
@@ -411,6 +420,9 @@ export function tryFromMermaid(text: string, prev: FlowData = EMPTY_FLOW): FlowD
     return null;
   }
   if (decl.size > MAX_NODES || rawEdges.length > MAX_EDGES) {
+    return null;
+  }
+  if (order.some((id) => RESERVED_ID.test(id))) {
     return null;
   }
 
