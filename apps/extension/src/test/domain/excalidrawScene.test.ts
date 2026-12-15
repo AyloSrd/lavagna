@@ -141,10 +141,10 @@ suite('openScene / saveScene', () => {
 
   test('a failed image write is reported for a retry; the scene is still written', async () => {
     const m = memoryStore(null);
-    m.store.writeFileOnce = async () => { throw new Error('disk full'); };
+    m.store.writeFileOnce = async () => { throw Object.assign(new Error('ENOSPC: no space left, open /home/me/x'), { code: 'ENOSPC' }); };
     const scene = { elements: [image(ID)], appState: {} };
     const saved = await saveScene(m.store, { text: null, readOnly: false }, scene, [{ id: ID, mimeType: 'image/png', bytes: PNG }]);
-    assert.deepStrictEqual([saved.failed, saved.refused, saved.error], [[ID], [], 'disk full']);
+    assert.deepStrictEqual([saved.failed, saved.refused, saved.failure?.name], [[ID], [], `${ID}.png`]);
     assert.strictEqual(m.scene(), saved.text);
   });
 

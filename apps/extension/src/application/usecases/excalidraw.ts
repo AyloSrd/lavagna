@@ -91,8 +91,8 @@ export interface SaveResult {
   refused: string[];
   /** Images whose write failed: the page sends them again with its next save. */
   failed: string[];
-  /** Why the first of `failed` was not written. */
-  error?: string;
+  /** The first of `failed`: its file name and the error, for the log and the toast. */
+  failure?: { name: string; error: unknown };
 }
 
 /**
@@ -111,7 +111,7 @@ export async function saveScene(
   }
   const refused: string[] = [];
   const failed: string[] = [];
-  let error: string | undefined;
+  let failure: SaveResult['failure'];
   for (const file of files) {
     const name = fileNameFor(file.id, file.mimeType);
     if (!name || !isAcceptableImage(file.bytes, file.mimeType)) {
@@ -120,9 +120,9 @@ export async function saveScene(
     }
     try {
       await store.writeFileOnce(name, file.bytes);
-    } catch (e) {
+    } catch (error) {
       failed.push(file.id);
-      error ??= (e as Error).message;
+      failure ??= { name, error };
     }
   }
   const text = sceneText(scene);
@@ -132,5 +132,5 @@ export async function saveScene(
   if (text !== session.text) {
     await store.writeScene(text);
   }
-  return { text, refused, failed, error };
+  return { text, refused, failed, failure };
 }

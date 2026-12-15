@@ -9,6 +9,15 @@ import { MAX_IMAGE_BASE64_CHARS } from './webviewMessages';
 const MAX_DATA_URL_CHARS = Math.ceil(MAX_FILE_BYTES / 3) * 4 + 64;
 const MAX_FILES_PER_SAVE = 1_000;
 
+/**
+ * A save problem as the page shows it: the error code and the file name, never
+ * a path (system errors carry the absolute one; the log gets the full error).
+ */
+export function describeSaveError(error: unknown, name: string): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return `${typeof code === 'string' && /^[A-Z0-9_]{1,32}$/.test(code) ? code : 'write failed'}: ${name}`;
+}
+
 /** The offset of `line`:`character` in `text`, clamped to the line's end (the board may have changed). */
 export function offsetAt(text: string, line: number, character: number): number {
   let start = 0;

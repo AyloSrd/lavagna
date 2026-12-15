@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { suite, test } from 'vitest';
-import { decodeFile, offsetAt, parseExcalidrawMessage } from '../../presentation/excalidrawMessages';
+import { decodeFile, describeSaveError, offsetAt, parseExcalidrawMessage } from '../../presentation/excalidrawMessages';
 import { MAX_IMAGE_BASE64_CHARS } from '../../presentation/webviewMessages';
 
 const ID = 'e8c20b9e64882cac3107c2069ceba7d08a151051';
@@ -50,6 +50,16 @@ suite('decodeFile', () => {
     assert.deepStrictEqual(decodeFile(file({ dataURL: 'data:image/png;base64,AQID' }))?.bytes, new Uint8Array([1, 2, 3]));
     assert.strictEqual(decodeFile(file({ mimeType: 'image/svg+xml' })), null);
     assert.strictEqual(decodeFile(file({ dataURL: 'data:image/png,AQID' })), null);
+  });
+});
+
+suite('describeSaveError', () => {
+  test('the code and the file name, never the path in the message', () => {
+    const eacces = Object.assign(new Error("EACCES: permission denied, open '/Users/me/ws/.lavagna/media/excalidraw/files/a.png'"), { code: 'EACCES' });
+    assert.strictEqual(describeSaveError(eacces, 'a.png'), 'EACCES: a.png');
+    assert.strictEqual(describeSaveError(new Error('/Users/me/secret went wrong'), 'board.excalidraw'), 'write failed: board.excalidraw');
+    assert.strictEqual(describeSaveError({ code: '/etc/passwd' }, 'a.png'), 'write failed: a.png');
+    assert.strictEqual(describeSaveError(null, 'a.png'), 'write failed: a.png');
   });
 });
 

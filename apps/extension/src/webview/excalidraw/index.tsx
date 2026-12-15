@@ -20,10 +20,13 @@ window.EXCALIDRAW_ASSET_PATH = assetPath;
 // Bundled as text (no extra <link>); its UI-font urls are relative to the
 // package's dist folder, so point them at the self-hosted copy. The Web Embed
 // and Mermaid entries of the extra-tools menu share one test id: both are off
-// (embeds would load third-party pages, Mermaid import is not bundled).
+// (embeds would load third-party pages, Mermaid import is not bundled). So are
+// the "save to disk / export image" offers of the dialog that confirms
+// replacing the scene with a dropped file: downloads go nowhere in a webview.
 const style = document.createElement('style');
 style.textContent = `${excalidrawCss.split('url("./fonts/').join(`url("${assetPath}fonts/`)}
 .excalidraw .App-toolbar__extra-tools-dropdown .dropdown-menu-item-base[data-testid="toolbar-embeddable"] { display: none; }
+.excalidraw .OverwriteConfirm__Actions { display: none; }
 .lavagna-add-png { height: 2.25rem; padding: 0 0.75rem; border: none; border-radius: 0.5rem; cursor: pointer;
   font: inherit; font-size: 0.875rem; color: var(--color-surface-lowest); background: var(--color-primary); }
 .lavagna-add-png:hover { background: var(--color-primary-darker); }`;

@@ -8,7 +8,7 @@ import { relativeLink, sanitizeScene } from '../domain/excalidraw/scene';
 import { sniffImageType } from '../domain/media/imageType';
 import { log } from '../infrastructure/logging/log';
 import { ExcalidrawTheme, ExcalidrawToHost, HostToExcalidraw } from '../shared/messages';
-import { decodeFile, offsetAt, parseExcalidrawMessage } from './excalidrawMessages';
+import { decodeFile, describeSaveError, offsetAt, parseExcalidrawMessage } from './excalidrawMessages';
 
 export interface ExcalidrawDeps {
   extensionUri: vscode.Uri;
@@ -148,13 +148,16 @@ export class ExcalidrawPanel {
         try {
           const saved = await saveScene(this._deps.store, this._session, scene, files);
           this._session = { ...this._session, text: saved.text };
-          if (saved.error) {
-            log(`excalidraw: image not written: ${saved.error}`);
+          const { failure } = saved;
+          if (failure) {
+            log(`excalidraw: ${failure.name} not written: ${(failure.error as Error)?.message}`);
           }
-          this._post({ type: 'excalidraw.saved', refused: [...undecodable, ...saved.refused], failed: saved.failed, error: saved.error });
+          const error = failure ? describeSaveError(failure.error, failure.name) : undefined;
+          this._post({ type: 'excalidraw.saved', refused: [...undecodable, ...saved.refused], failed: saved.failed, error });
         } catch (error) {
-          log(`excalidraw: scene not written: ${(error as Error).message}`);
-          this._post({ type: 'excalidraw.saved', refused: undecodable, failed: files.map((f) => f.id), error: (error as Error).message });
+          log(`excalidraw: board.excalidraw not written: ${(error as Error)?.message}`);
+          const shown = describeSaveError(error, 'board.excalidraw');
+          this._post({ type: 'excalidraw.saved', refused: undecodable, failed: files.map((f) => f.id), error: shown });
         }
         return;
       }

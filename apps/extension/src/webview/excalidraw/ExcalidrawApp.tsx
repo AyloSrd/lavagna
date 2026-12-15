@@ -170,6 +170,10 @@ export function ExcalidrawApp({ init, post, subscribe }: Props) {
           e.preventDefault();
           e.stopPropagation();
           void addPng();
+        } else if (e.shiftKey && (e.metaKey || e.ctrlKey) && e.code === 'KeyS') {
+          // "Save to disk": a download the webview drops, yet Excalidraw says "File saved."
+          e.preventDefault();
+          e.stopPropagation();
         }
       }}
     >
@@ -180,7 +184,10 @@ export function ExcalidrawApp({ init, post, subscribe }: Props) {
         viewModeEnabled={init.readOnly || undefined}
         aiEnabled={false}
         // One scene per workspace: no opening or saving other files over it.
-        UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false } }}
+        // "Save to…" and "Export image…" end in a download, which a VS Code
+        // webview drops without a word: "Add to lavagna as png" and copying to
+        // the clipboard are the ways out.
+        UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false, saveAsImage: false } }}
         validateEmbeddable={() => false}
         renderTopRightUI={() => (
           <button className="lavagna-add-png" title="Add to lavagna as png (Shift+Alt+L)" onClick={() => void addPng()}>
@@ -188,6 +195,10 @@ export function ExcalidrawApp({ init, post, subscribe }: Props) {
           </button>
         )}
         onChange={(elements, appState, files) => {
+          // Cmd/Ctrl+Shift+E still opens the (hidden) export dialog's state.
+          if (appState.openDialog?.name === 'imageExport') {
+            api?.updateScene({ appState: { openDialog: null } });
+          }
           if (init.readOnly) {
             return;
           }
