@@ -1,5 +1,43 @@
 # Change Log
 
+## 0.6.0
+
+### Added
+
+- **Excalidraw.** `/` → **Excalidraw (new)** opens one Excalidraw drawing per
+  workspace, kept in `.lavagna/media/excalidraw/`; it is still there the next
+  time you open it. **Add to lavagna as png** (toolbar button or
+  `⇧⌥L`) exports the selection at 2× into `media/images/` and inserts the link
+  at the cursor of the board you last edited. Images you drop on the drawing
+  are stored next to it, not inside its file.
+- **ER diagrams.** `/` → **ER Diagram** inserts a Mermaid `erDiagram` with a
+  visual editor: entities, attributes with PK / FK / UK, relationships with
+  their cardinality, identifying or not, Tidy, undo and redo.
+- **Drag to pan** in the ER, flowchart and sequence editors, alongside scroll
+  and shift-scroll. `⇧` + drag draws a selection box.
+
+### Changed
+
+- **Images live in `.lavagna/media/images/`.** On first start Lavagna offers
+  to move existing images there and update every board's links; an image is
+  only removed from its old place once nothing points to it any more.
+- **The canvas block is deprecated** in favour of Excalidraw. Existing
+  canvases still open and save, labelled *Canvas (deprecated)*.
+- **Clean Unused Media** has a broom icon and covers `media/images/`.
+- Mermaid blocks are named by their type in the CodeLens, hover and editor
+  tab: *ER diagram*, *sequence diagram*, *flowchart*.
+- A flowchart with a `%%` comment opens read-only, as ER blocks already did:
+  the comment would otherwise be lost on the first edit.
+
+### Fixed
+
+- A file reference to a file whose name contains `<` or `>` opened a
+  different file.
+- A flowchart node or ER entity named `end`, `class`, `style` and the like
+  was accepted, then saved as text that could no longer be opened visually.
+- A literal `&quot;` in a flowchart label came back as `"`.
+- An ER diagram could hold one entity more than the 2,000 limit.
+
 ## 0.5.1
 
 ### Added
