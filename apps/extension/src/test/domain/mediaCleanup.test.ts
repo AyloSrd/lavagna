@@ -29,6 +29,7 @@ function fakeMedia(files: string[], failing: string[] = [], images: Record<strin
       media.trashed.push(folder === 'images' ? `images/${name}` : name);
     },
     imageTwin: async (name) => (!(name in media.images) ? 'absent' : media.images[name] === 'x' ? 'identical' : 'different'),
+    readImage: async () => new Uint8Array(),
     copyToImages: async (name) => {
       fail(name);
       media.images[name] ??= 'x';

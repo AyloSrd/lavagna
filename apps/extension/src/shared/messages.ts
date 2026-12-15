@@ -134,6 +134,9 @@ export type HostToExcalidraw =
     }
   | { type: 'excalidraw.theme'; theme: ExcalidrawTheme }
   | { type: 'excalidraw.toast'; message: string }
+  // Opened from a board's image link: select that image in the scene, adding
+  // it (centred in the view) when the scene does not hold it yet.
+  | { type: 'excalidraw.showImage'; image: ExcalidrawFileData }
   // Save the change the debounce still holds, now (the panel is being hidden).
   | { type: 'excalidraw.flush' }
   // Answer to every `excalidraw.save`: `failed` images are sent again with the

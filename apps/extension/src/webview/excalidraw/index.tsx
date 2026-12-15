@@ -39,14 +39,26 @@ document.head.appendChild(style);
 const vscode = acquireVsCodeApi();
 const post = (msg: ExcalidrawToHost) => vscode.postMessage(msg);
 let handler: ((msg: HostToExcalidraw) => void) | null = null;
+/** Messages that came after init but before the app subscribed (an image to show, say). */
+let queued: HostToExcalidraw[] = [];
+const subscribe = (fn: (msg: HostToExcalidraw) => void) => {
+  handler = fn;
+  const waiting = queued;
+  queued = [];
+  waiting.forEach(fn);
+};
 const root = createRoot(rootElement);
 
 window.addEventListener('message', (event: MessageEvent<HostToExcalidraw>) => {
   const msg = event.data;
   if (msg?.type === 'excalidraw.init') {
-    root.render(<ExcalidrawApp init={msg} post={post} subscribe={(fn) => (handler = fn)} />);
+    root.render(<ExcalidrawApp init={msg} post={post} subscribe={subscribe} />);
   } else if (msg) {
-    handler?.(msg);
+    if (handler) {
+      handler(msg);
+    } else {
+      queued.push(msg);
+    }
   }
 });
 post({ type: 'excalidraw.ready' });

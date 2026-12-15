@@ -29,6 +29,17 @@ export function isExcalidrawImage(block: LavagnaBlock): boolean {
   return block.kind === 'image' && /^!\[excalidraw\]\(/.test(block.content.trim());
 }
 
+/**
+ * The file name an Excalidraw image line links to (`![excalidraw](media/images/<name>.png)`),
+ * when it is a PNG directly in `media/images/`; otherwise undefined.
+ */
+export function excalidrawImageName(block: LavagnaBlock): string | undefined {
+  const m = /^!\[excalidraw\]\(<?([^()<>\s]*)>?\)/.exec(block.content.trim());
+  const parts = m?.[1].split('/') ?? [];
+  const name = parts.pop() ?? '';
+  return parts.join('/').endsWith('media/images') && /^[A-Za-z0-9_-]{1,64}\.png$/.test(name) ? name : undefined;
+}
+
 export const KIND_LABEL: Record<string, string> = {
   mermaid: 'flowchart',
   tree: 'tree',

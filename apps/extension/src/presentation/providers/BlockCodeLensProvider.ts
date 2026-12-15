@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { parseBlocks } from '../../domain/blocks/parseBlocks';
 import { BlockRef } from '../../domain/blocks/types';
-import { blockLabel, isEditableBlock, isExcalidrawImage } from '../selectors';
+import { blockLabel, excalidrawImageName, isEditableBlock, isExcalidrawImage } from '../selectors';
 
 /**
  * "Edit <kind> · Lavagna" above the opening fence of each visually editable
@@ -15,7 +15,12 @@ export class BlockCodeLensProvider implements vscode.CodeLensProvider {
         const ref: BlockRef = { kind: b.kind, indexOfKind: b.indexOfKind };
         const range = new vscode.Range(b.startLine, 0, b.startLine, 0);
         if (isExcalidrawImage(b)) {
-          return new vscode.CodeLens(range, { title: 'Open Excalidraw · Lavagna', command: 'lavagna.openExcalidraw' });
+          const name = excalidrawImageName(b);
+          return new vscode.CodeLens(range, {
+            title: 'Open Excalidraw · Lavagna',
+            command: 'lavagna.openExcalidraw',
+            arguments: name ? [name] : [],
+          });
         }
         return new vscode.CodeLens(range, {
           title: `Edit ${blockLabel(b)} · Lavagna`,

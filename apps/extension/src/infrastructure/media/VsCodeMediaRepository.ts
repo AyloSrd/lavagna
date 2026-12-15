@@ -76,6 +76,15 @@ export class VsCodeMediaRepository implements MediaPort {
     return (await this._guard(() => imageTwin(name, this._localRoot()))).twin;
   }
 
+  async readImage(name: string, maxBytes: number): Promise<Uint8Array> {
+    const target = await this._guard(() => assertMediaFile(name, this._localRoot(), 'images'));
+    const { size } = await vscode.workspace.fs.stat(vscode.Uri.file(target));
+    if (size > maxBytes) {
+      throw new Error(`${name} is larger than ${Math.round(maxBytes / 1024 / 1024)} MB`);
+    }
+    return vscode.workspace.fs.readFile(vscode.Uri.file(target));
+  }
+
   async copyToImages(name: string): Promise<boolean> {
     return this._guard(() => copyIntoImages(name, this._localRoot()));
   }

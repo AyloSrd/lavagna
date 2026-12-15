@@ -20,6 +20,10 @@ export class NoopMediaRepository implements MediaPort {
     return 'absent';
   }
 
+  async readImage(): Promise<never> {
+    throw new MediaUnavailableError();
+  }
+
   async copyToImages(): Promise<boolean> {
     throw new MediaUnavailableError();
   }
