@@ -1,10 +1,11 @@
-import React, { useContext } from 'react';
+import React, { useContext, useLayoutEffect, useRef, useState } from 'react';
 import {
   EdgeLabelRenderer,
   EdgeToolbar,
   getSmoothStepPath,
   Position,
   useInternalNode,
+  useStore,
   type Edge,
   type EdgeProps,
   type InternalNode,
@@ -113,7 +114,7 @@ export function RelationEdge({ id, source, target, data, selected }: EdgeProps<E
         </EdgeLabelRenderer>
       )}
       <EdgeToolbar edgeId={id} x={lx} y={ly - 16} alignY="bottom" isVisible={selected && !editing}>
-        <div className="lv-float lv-flow-bar nodrag nopan">
+        <ClampedBar>
           <span className="lv-er-end">{rel.from}</span>
           <Segmented label={`${rel.from} end`} options={cardOptions} value={rel.left} onChange={(left) => a.patchRel(id, { left })} />
           <Separator />
@@ -129,8 +130,39 @@ export function RelationEdge({ id, source, target, data, selected }: EdgeProps<E
           <Separator />
           <IconButton icon="rename" label={rel.label ? 'Edit label' : 'Add label'} onPress={() => a.startEdgeEdit(id)} />
           <IconButton icon="trash" label="Delete relationship" shortcut="⌫" danger onPress={() => a.removeRel(id)} />
-        </div>
+        </ClampedBar>
       </EdgeToolbar>
     </>
+  );
+}
+
+const BAR_MARGIN = 8;
+
+/**
+ * The relationship bar, kept inside the panel: it wraps when the panel is
+ * narrower than the bar, and slides sideways when its edge sits near a side.
+ * Re-measured whenever the viewport moves.
+ */
+function ClampedBar({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [shift, setShift] = useState(0);
+  useStore((s) => s.transform);
+  useLayoutEffect(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) {
+      return;
+    }
+    const left = r.left - shift;
+    const right = r.right - shift;
+    const max = window.innerWidth - BAR_MARGIN;
+    const next = left < BAR_MARGIN ? BAR_MARGIN - left : right > max ? Math.max(BAR_MARGIN - left, max - right) : 0;
+    if (Math.abs(next - shift) > 0.5) {
+      setShift(next);
+    }
+  });
+  return (
+    <div ref={ref} className="lv-float lv-flow-bar lv-er-rel-bar nodrag nopan" style={{ translate: `${shift}px 0` }}>
+      {children}
+    </div>
   );
 }

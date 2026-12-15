@@ -488,4 +488,5 @@ const ER_CSS = `
 .lv-er-mark circle { fill: var(--vscode-editor-background); stroke: var(--lv-flow-line); stroke-width: 1.5; }
 .lv-er-mark.is-selected path, .lv-er-mark.is-selected circle { stroke: var(--vscode-focusBorder); }
 .lv-er-end { font-size: 11px; padding: 0 4px; color: var(--vscode-descriptionForeground); }
+.lv-er-rel-bar { flex-wrap: wrap; justify-content: center; row-gap: 4px; max-width: calc(100vw - 16px); }
 `;
