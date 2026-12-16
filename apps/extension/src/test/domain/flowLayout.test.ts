@@ -63,6 +63,16 @@ suite('flow layout', () => {
     assert.ok(at(f, 'x').y > at(f, 'a').y);
   });
 
+  test('picks the edge order that avoids a crossing dagre would draw', () => {
+    // dagre alone, edges in this order, puts b left of a and crosses a->c with b->e.
+    for (const dir of ['TD', 'LR'] as const) {
+      const f = tidy(graph([['a', 'c'], ['b', 'd'], ['a', 'e'], ['b', 'e']], dir), sizeOf);
+      const across = (id: string) => (dir === 'TD' ? at(f, id).x : at(f, id).y);
+      const swapped = (p: string, q: string, r: string, s: string) => (across(p) - across(r)) * (across(q) - across(s)) < 0;
+      assert.ok(!swapped('a', 'c', 'b', 'd') && !swapped('a', 'c', 'b', 'e') && !swapped('a', 'e', 'b', 'd'), dir);
+    }
+  });
+
   test('nodes never overlap', () => {
     const f = tidy(graph([['a', 'b'], ['a', 'c'], ['a', 'd'], ['b', 'e'], ['c', 'e'], ['d', 'e'], ['e', 'a']]), sizeOf);
     const ids = f.nodes.map((n) => n.id);

@@ -11,6 +11,10 @@
   labels get room between ranks.
 - Nodes added to a flowchart from outside the editor (a text edit, your
   assistant) are laid out at once, together with the rest of the diagram.
+- Tidy draws fewer crossing edges: when dagre's first drawing has crossings,
+  it lays the diagram out a second time with the edges in reverse order and
+  keeps whichever drawing crosses less.
+- Marketplace keywords for specs, docs, planning and prompt writing.
 - README: opens with a clip of creating a board, and shows sketching in plain
   markdown, then handing the board to your assistant.
 
