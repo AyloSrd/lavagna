@@ -248,7 +248,12 @@ function FlowWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
     undo.current.clear();
     const known = new Set(prev.nodes.map((n) => n.id));
     needsLayout.current = parsed.nodes.some((n) => !known.has(n.id));
-    const out = toRF(parsed, nodesRef.current, edgesRef.current);
+    // New nodes from outside: lay out at once with estimated sizes, as on
+    // open, rather than showing the parser's rough slots until measured.
+    const est = toRF(parsed, nodesRef.current, edgesRef.current);
+    const out = needsLayout.current
+      ? toRF(tidy(parsed, (id) => sizeOfNode(est.nodes.find((n) => n.id === id))), nodesRef.current, edgesRef.current)
+      : est;
     setNodes(out.nodes);
     setEdges(out.edges);
     setDirection(parsed.direction);

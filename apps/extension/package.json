@@ -2,7 +2,7 @@
   "name": "lavagna",
   "displayName": "Lavagna",
   "description": "Write structured prompts and plans in markdown, with visual editors for mermaid flowcharts, trees, tables and drawings.",
-  "version": "0.6.3",
+  "version": "0.6.5",
   "publisher": "aylosrd",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -372,6 +372,7 @@
     "vitest": "^5.1.0"
   },
   "dependencies": {
+    "@dagrejs/dagre": "3.1.5",
     "@excalidraw/excalidraw": "0.18.1",
     "@xyflow/react": "^12.12.0",
     "konva": "^10.8.0",

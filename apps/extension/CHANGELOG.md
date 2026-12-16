@@ -1,5 +1,19 @@
 # Change Log
 
+## 0.6.5
+
+### Changed
+
+- **Tidy layout for flowcharts and ER diagrams now uses dagre**, the engine
+  behind Mermaid's own flowchart rendering, so a diagram opens in roughly the
+  shape the Markdown preview gives it. A step that feeds the flow partway down
+  now sits next to the step it joins instead of in the top row, and edge
+  labels get room between ranks.
+- Nodes added to a flowchart from outside the editor (a text edit, your
+  assistant) are laid out at once, together with the rest of the diagram.
+- README: opens with a clip of creating a board, and shows sketching in plain
+  markdown, then handing the board to your assistant.
+
 ## 0.6.3
 
 ### Changed

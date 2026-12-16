@@ -51,7 +51,6 @@ const NODE_TYPES = { entity: EntityNode };
 const EDGE_TYPES = { rel: RelationEdge };
 const FIT = { padding: 0.2, maxZoom: 1 };
 const NEW_SIZE = { w: 200, h: 110 };
-const RANK_ROOM = 90;
 
 type XY = { x: number; y: number };
 const relId = (i: number) => `r${i}`;
@@ -64,7 +63,8 @@ function asFlow(er: ErData, at: (name: string) => XY | undefined): FlowData {
   return {
     direction: 'LR',
     nodes: er.entities.map((e) => ({ id: e.name, shape: 'square', label: e.name, ...(at(e.name) ?? { x: 0, y: 0 }) })),
-    edges: er.relationships.map((r, i) => ({ id: relId(i), source: r.from, target: r.to, stroke: 'normal', arrow: 'point' })),
+    // The label is kept so the layout leaves room for it between ranks.
+    edges: er.relationships.map((r, i) => ({ id: relId(i), source: r.from, target: r.to, label: r.label, stroke: 'normal', arrow: 'point' })),
   };
 }
 
@@ -195,8 +195,7 @@ function ErWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
 
   /** Tidy, left to right, with measured sizes. View state only — never writes. */
   const relayout = useCallback(() => {
-    // Extra width leaves room between ranks for the crow's feet and the label.
-    const laid = tidy(asFlow(erRef.current, () => undefined), (id) => ({ ...sizeOf(id), w: sizeOf(id).w + RANK_ROOM }));
+    const laid = tidy(asFlow(erRef.current, () => undefined), sizeOf);
     const pos = new Map(laid.nodes.map((n) => [n.id, { x: n.x, y: n.y }]));
     setNodes((ns) => ns.map((n) => ({ ...n, position: pos.get(n.id) ?? n.position })));
     fitSoon();
