@@ -23,6 +23,14 @@ other markdown files are never touched.
 
 ![The / menu](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/slash-menu.png)
 
+The quickest way to use a board is to lean on what VS Code already does with
+markdown: headings for sections, lists for steps, and above all code or
+pseudocode in fenced blocks, like `` ```ts `` … `` ``` ``, which get the same
+highlighting as a real file. Then ask your assistant to work from it: review
+the plan, fill the gaps, fix the sketch, or implement it.
+
+![Sketch a socket hook in a plan and ask whether it leaks; the assistant fixes it in the board](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/markdown-agent.gif)
+
 ## One plan, two readers
 
 You edit the diagram; your assistant reads and edits the markdown.
