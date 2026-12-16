@@ -33,7 +33,7 @@ import { FlowActions, FlowActionsContext } from './flow/actions';
 import { FlowEdgeView, FlowRFEdge } from './flow/FlowEdgeView';
 import { FLOW_CSS } from './flow/flowCss';
 import { FlowNodeView, FlowRFNode } from './flow/FlowNodeView';
-import { routeHolds } from './flow/edgePath';
+import { withRoutes } from './flow/edgePath';
 import { tidyWithRoutes, type EdgeRoute } from './flow/layout';
 import * as model from './flow/model';
 import { Palette, SHAPE_DRAG_TYPE } from './flow/Palette';
@@ -225,22 +225,14 @@ function FlowWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
         void rf.fitView({ ...FIT, duration: 200 });
         return;
       }
-      const b = rf.getNodesBounds(all);
-      let [x0, y0, x1, y1] = [b.x, b.y, b.x + b.width, b.y + b.height];
       const byId = new Map(all.map((n) => [n.id, n]));
-      const rect = (n: FlowRFNode) => ({ x: n.position.x, y: n.position.y, ...sizeOfNode(n) });
-      for (const e of rf.getEdges()) {
-        const r = e.data?.route;
-        const s = byId.get(e.source);
-        const t = byId.get(e.target);
-        if (!r || !s || !t || !routeHolds(r, e.source, e.target, rect(s), rect(t))) {
-          continue;
-        }
-        for (const p of [...r.points, ...(r.label ? [r.label] : [])]) {
-          [x0, y0, x1, y1] = [Math.min(x0, p.x), Math.min(y0, p.y), Math.max(x1, p.x), Math.max(y1, p.y)];
-        }
-      }
-      const view = getViewportForBounds({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, stage.width, stage.height, FIT.minZoom, FIT.maxZoom, FIT.padding);
+      const rectOf = (id: string) => {
+        const n = byId.get(id);
+        return n && { x: n.position.x, y: n.position.y, ...sizeOfNode(n) };
+      };
+      const edges = rf.getEdges().map((e) => ({ source: e.source, target: e.target, route: e.data?.route }));
+      const box = withRoutes(rf.getNodesBounds(all), edges, rectOf);
+      const view = getViewportForBounds(box, stage.width, stage.height, FIT.minZoom, FIT.maxZoom, FIT.padding);
       void rf.setViewport(view, { duration: 200 });
     });
   }, [rf]);

@@ -18,10 +18,14 @@ export interface RoutedPath {
   d: string;
   /** Where the label pill goes. */
   label: Point;
+  /** Where the path leaves the source, on its border. */
+  start: Point;
   /** The tip of the arrow, on the target's border. */
   tip: Point;
   /** Unit vector of the last segment, pointing into the target. */
   heading: Point;
+  /** Unit vector of the first segment, pointing away from the source. */
+  leaving: Point;
 }
 
 /** Whether `route` still fits an edge from `source` to `target`, at these top-left corners. */
@@ -104,10 +108,38 @@ export function routedPath(
   const points = [start, ...inner, tip];
   const last = points[points.length - 2]!;
   const len = Math.hypot(tip.x - last.x, tip.y - last.y) || 1;
+  const next = points[1]!;
+  const out = Math.hypot(next.x - start.x, next.y - start.y) || 1;
   return {
     d: roundedPath(points),
     label: route.label ?? midpoint(points),
+    start,
     tip,
     heading: { x: (tip.x - last.x) / len, y: (tip.y - last.y) / len },
+    leaving: { x: (next.x - start.x) / out, y: (next.y - start.y) / out },
   };
+}
+
+/**
+ * `box` grown to take in every route that still holds (and its label), so
+ * fitting the view keeps a route that swings past the outermost node on
+ * screen. `rectOf` gives a node's rect now, or undefined if it is gone.
+ */
+export function withRoutes(
+  box: { x: number; y: number; width: number; height: number },
+  edges: readonly { source: string; target: string; route?: EdgeRoute }[],
+  rectOf: (id: string) => Rect | undefined,
+): { x: number; y: number; width: number; height: number } {
+  let [x0, y0, x1, y1] = [box.x, box.y, box.x + box.width, box.y + box.height];
+  for (const e of edges) {
+    const s = rectOf(e.source);
+    const t = rectOf(e.target);
+    if (!e.route || !s || !t || !routeHolds(e.route, e.source, e.target, s, t)) {
+      continue;
+    }
+    for (const p of e.route.label ? [...e.route.points, e.route.label] : e.route.points) {
+      [x0, y0, x1, y1] = [Math.min(x0, p.x), Math.min(y0, p.y), Math.max(x1, p.x), Math.max(y1, p.y)];
+    }
+  }
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }

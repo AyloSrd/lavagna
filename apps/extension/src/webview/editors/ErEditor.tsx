@@ -7,6 +7,7 @@ import {
   ReactFlowProvider,
   applyEdgeChanges,
   applyNodeChanges,
+  getViewportForBounds,
   useNodesInitialized,
   useReactFlow,
   useViewport,
@@ -35,9 +36,10 @@ import { Hint, IconButton, isTyping, Separator, ZoomControls } from '../ui/contr
 import { Icon } from '../ui/icons';
 import { UndoStack } from '../ui/undoStack';
 import { ErActions, ErActionsContext, EntityNode, ErRFNode } from './er/EntityNode';
-import { ErRFEdge, RelationEdge } from './er/RelationEdge';
+import { ER_DIRECTION, ErRFEdge, RelationEdge } from './er/RelationEdge';
+import { withRoutes } from './flow/edgePath';
 import { FLOW_CSS } from './flow/flowCss';
-import { tidy } from './flow/layout';
+import { tidyWithRoutes, type EdgeRoute } from './flow/layout';
 import { freeSpotNear } from './flow/model';
 import { ReadOnlyFallback } from './ReadOnlyFallback';
 
@@ -49,7 +51,7 @@ import { ReadOnlyFallback } from './ReadOnlyFallback';
 
 const NODE_TYPES = { entity: EntityNode };
 const EDGE_TYPES = { rel: RelationEdge };
-const FIT = { padding: 0.2, maxZoom: 1 };
+const FIT = { padding: 0.2, minZoom: 0.2, maxZoom: 1 };
 const NEW_SIZE = { w: 200, h: 110 };
 
 type XY = { x: number; y: number };
@@ -61,7 +63,7 @@ const relIndex = (id: string) => Number(id.slice(1));
 /** The ER graph as a flowchart, to reuse the flowchart's layout helpers. */
 function asFlow(er: ErData, at: (name: string) => XY | undefined): FlowData {
   return {
-    direction: 'LR',
+    direction: ER_DIRECTION,
     nodes: er.entities.map((e) => ({ id: e.name, shape: 'square', label: e.name, ...(at(e.name) ?? { x: 0, y: 0 }) })),
     // The label is kept so the layout leaves room for it between ranks.
     edges: er.relationships.map((r, i) => ({ id: relId(i), source: r.from, target: r.to, label: r.label, stroke: 'normal', arrow: 'point' })),
@@ -84,16 +86,25 @@ function toNodes(er: ErData, prev: ErRFNode[], placed: Map<string, XY>): ErRFNod
   });
 }
 
-function toEdges(er: ErData, prev: ErRFEdge[]): ErRFEdge[] {
+/**
+ * React Flow edges for the relationships. `routes` comes from a fresh Tidy and
+ * replaces every route; without it each edge keeps the route it had
+ * (RelationEdge drops it on its own once an end has moved).
+ */
+function toEdges(er: ErData, prev: ErRFEdge[], routes?: Map<string, EdgeRoute>): ErRFEdge[] {
   const old = new Map(prev.map((e) => [e.id, e]));
-  return er.relationships.map((rel, i) => ({
-    id: relId(i),
-    type: 'rel',
-    source: rel.from,
-    target: rel.to,
-    data: { rel },
-    selected: old.get(relId(i))?.selected ?? false,
-  }));
+  return er.relationships.map((rel, i) => {
+    const id = relId(i);
+    const route = routes ? routes.get(id) : old.get(id)?.data?.route;
+    return {
+      id,
+      type: 'rel',
+      source: rel.from,
+      target: rel.to,
+      data: route ? { rel, route } : { rel },
+      selected: old.get(id)?.selected ?? false,
+    };
+  });
 }
 
 export function ErEditor(props: EditorProps) {
@@ -184,8 +195,23 @@ function ErWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
     setEr(parsed);
   }, [value]);
 
+  /** Fit the diagram on screen: its entities, and the routes Tidy drew round them. */
   const fitSoon = useCallback(() => {
-    requestAnimationFrame(() => { void rf.fitView({ ...FIT, duration: 200 }); });
+    requestAnimationFrame(() => {
+      const stage = document.querySelector('.lv-er .react-flow')?.getBoundingClientRect();
+      const all = rf.getNodes();
+      if (!stage || !all.length) {
+        void rf.fitView({ ...FIT, duration: 200 });
+        return;
+      }
+      const rectOf = (id: string) => {
+        const n = rf.getInternalNode(id);
+        return n && { x: n.internals.positionAbsolute.x, y: n.internals.positionAbsolute.y, w: n.measured.width ?? NEW_SIZE.w, h: n.measured.height ?? NEW_SIZE.h };
+      };
+      const edges = rf.getEdges().map((e) => ({ source: e.source, target: e.target, route: e.data?.route }));
+      const box = withRoutes(rf.getNodesBounds(all), edges, rectOf);
+      void rf.setViewport(getViewportForBounds(box, stage.width, stage.height, FIT.minZoom, FIT.maxZoom, FIT.padding), { duration: 200 });
+    });
   }, [rf]);
 
   const sizeOf = useCallback((id: string) => {
@@ -193,11 +219,12 @@ function ErWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
     return m?.width && m.height ? { w: m.width, h: m.height } : NEW_SIZE;
   }, [rf]);
 
-  /** Tidy, left to right, with measured sizes. View state only — never writes. */
+  /** Tidy, top to bottom, with measured sizes, routing long and back relationships. View state only — never writes. */
   const relayout = useCallback(() => {
-    const laid = tidy(asFlow(erRef.current, () => undefined), sizeOf);
-    const pos = new Map(laid.nodes.map((n) => [n.id, { x: n.x, y: n.y }]));
+    const laid = tidyWithRoutes(asFlow(erRef.current, () => undefined), sizeOf);
+    const pos = new Map(laid.data.nodes.map((n) => [n.id, { x: n.x, y: n.y }]));
     setNodes((ns) => ns.map((n) => ({ ...n, position: pos.get(n.id) ?? n.position })));
+    setEdges((es) => toEdges(erRef.current, es, laid.routes));
     fitSoon();
   }, [sizeOf, fitSoon]);
 
@@ -422,7 +449,7 @@ function ErWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
               elevateEdgesOnSelect
               fitView
               fitViewOptions={FIT}
-              minZoom={0.2}
+              minZoom={FIT.minZoom}
               maxZoom={2.5}
               proOptions={{ hideAttribution: true }}
             >

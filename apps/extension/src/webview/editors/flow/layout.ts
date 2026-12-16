@@ -36,7 +36,8 @@ function layout(data: FlowData, sizeOf: SizeOf, direction: FlowDirection, revers
   }
   const edges = data.edges.filter((e) => g.hasNode(e.source) && g.hasNode(e.target));
   for (const e of reverseEdges ? [...edges].reverse() : edges) {
-    const label = e.label ? { width: e.label.length * LABEL_CHAR_W + 16, height: LABEL_H } : {};
+    // Room for the label, centred on the edge (as Mermaid places it), so a route runs through its pill.
+    const label = e.label ? { width: e.label.length * LABEL_CHAR_W + 16, height: LABEL_H, labelpos: 'c' } : {};
     g.setEdge(e.source, e.target, label, e.id);
   }
   dagre.layout(g);
@@ -131,13 +132,18 @@ function routesFor(g: Graph, laid: FlowData, direction: FlowDirection): Map<stri
   const forward = direction === 'BT' || direction === 'RL' ? -1 : 1;
   // Progress along the flow of a node's centre; dagre centres every rank on one line.
   const along = (id: string) => forward * (horizontal ? g.node(id).x : g.node(id).y);
-  const rows: number[] = [];
-  for (const v of laid.nodes.map((n) => along(n.id)).sort((a, b) => a - b)) {
-    if (!rows.length || v - rows[rows.length - 1]! > 1) {
-      rows.push(v);
+  // Rank of each node: walk the nodes in flow order, starting a new rank at each gap over 1px.
+  const ranks = new Map<string, number>();
+  let row = -1;
+  let prev = -Infinity;
+  for (const [id, v] of laid.nodes.map((n) => [n.id, along(n.id)] as const).sort((a, b) => a[1] - b[1])) {
+    if (v - prev > 1) {
+      row++;
+      prev = v;
     }
+    ranks.set(id, row);
   }
-  const rank = (id: string) => rows.findIndex((r) => Math.abs(r - along(id)) <= 1);
+  const rank = (id: string) => ranks.get(id)!;
   const corner = new Map(laid.nodes.map((n) => [n.id, { x: n.x, y: n.y }]));
 
   const routes = new Map<string, EdgeRoute>();

@@ -13,6 +13,11 @@
 - Routed edges end on the shape drawn (a diamond's side, an ellipse), and
   fitting the view keeps a route that swings past the outermost node on
   screen.
+- Edge labels sit on their edge, centred as Mermaid places them, instead of
+  beside it.
+- **ER diagrams lay out top to bottom**, as the Mermaid preview draws them
+  (they ran left to right), and relationships get the same routes, with the
+  crow's-foot marks along the route's ends.
 
 ## 0.6.5
 

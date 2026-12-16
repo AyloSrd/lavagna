@@ -39,7 +39,7 @@ import dagre from '@dagrejs/dagre';
 import { differs, oracleProperty, pass, violation, type Observation } from '@tanstack/oracles';
 import { SHAPE_LABELS, type FlowData, type FlowDirection, type FlowEdge, type MermaidShape } from '../../webview/format/mermaid';
 import { tidy, tidyWithRoutes, type EdgeRoute } from '../../webview/editors/flow/layout';
-import { midpoint, roundedPath, routedPath } from '../../webview/editors/flow/edgePath';
+import { midpoint, roundedPath, routedPath, withRoutes } from '../../webview/editors/flow/edgePath';
 import { clipToOutline, outlineOf, POLYGONS, polygonPoints } from '../../webview/editors/flow/outline';
 import { route, type Rect } from '../../webview/editors/flow/routing';
 
@@ -453,7 +453,9 @@ oracleProperty({
 //     longer holds (the editor then draws the plain node-to-node path).
 //  T5 drawn: the label sits where dagre left room for it (a labelled edge) or halfway along the
 //     drawn path (an unlabelled one), and the arrow's heading is the unit vector of the last
-//     segment, into the target. An empty graph has no routes.
+//     segment, into the target; `start` is where the path begins, and `leaving` the unit vector of
+//     the first segment, away from the source (crow's-foot marks sit along both). An empty graph
+//     has no routes.
 // "Border" in T2 is the outline drawn for the node's shape (shapes.tsx), not its bounding box.
 // LIMITS: a straight segment between two waypoints can still clip a node's corner (measured: 0.6%
 // of routed edges on random graphs). Self-loops and dangling edges get no route. A cylinder's caps
@@ -617,6 +619,11 @@ oracleProperty({
       const drawnPts = [{ x: +start[1]!, y: +start[2]! }, ...inner, e.drawn.tip];
       const owedLabel = e.route.label ?? halfway(drawnPts);
       if (!(Math.hypot(e.drawn.label.x - owedLabel.x, e.drawn.label.y - owedLabel.y) <= 1e-6)) {return violation('routes', `the label of ${e.source} -> ${e.target} is misplaced`, 'T5', { actual: e.drawn.label, expected: owedLabel });}
+      if (!finite(e.drawn.start) || !(Math.hypot(e.drawn.start.x - +start[1]!, e.drawn.start.y - +start[2]!) <= 1e-9) ) {return violation('routes', `the start of ${e.source} -> ${e.target} is not where its path begins`, 'T5', { actual: e.drawn.start, expected: start.slice(1) });}
+      const first = inner[0]!;
+      const firstLen = Math.hypot(first.x - e.drawn.start.x, first.y - e.drawn.start.y);
+      const owedLeaving = { x: (first.x - e.drawn.start.x) / firstLen, y: (first.y - e.drawn.start.y) / firstLen };
+      if (!finite(e.drawn.leaving) || !(Math.hypot(e.drawn.leaving.x - owedLeaving.x, e.drawn.leaving.y - owedLeaving.y) <= 1e-6)) {return violation('routes', `${e.source} -> ${e.target} leaves its source the wrong way`, 'T5', { actual: e.drawn.leaving, expected: owedLeaving });}
       const last = inner[inner.length - 1]!;
       const len = Math.hypot(e.drawn.tip.x - last.x, e.drawn.tip.y - last.y);
       const owedHeading = { x: (e.drawn.tip.x - last.x) / len, y: (e.drawn.tip.y - last.y) / len };
@@ -730,5 +737,67 @@ oracleProperty({
   calibrations: [
     { name: 'clipped point pushed off the border', law: 'G1', corrupt: (t) => { const cl = value(t, 'clip') as { p: unknown; got: { x: number; y: number } }; return cl?.got ? t.map((o) => (o.checkpoint === 'clip' ? { ...o, value: { ...cl, got: { x: cl.got.x + 3, y: cl.got.y + 3 } } } : o)) : undefined; } },
     { name: 'corners left sharp', law: 'G2', corrupt: (t, h) => (owedPath(h.line).includes('Q') ? t.map((o) => (o.checkpoint === 'path' ? { ...o, value: `M${h.line.map((q) => `${q.x} ${q.y}`).join(' L')}` } : o)) : undefined) },
+  ],
+});
+
+// ==== fit bounds ==============================================================================
+// Authority: withRoutes in edgePath.ts (used by both editors' fit view).
+//  W1 bounds: the box withRoutes returns is the smallest box holding the nodes' box and every point
+//     (waypoints and label) of each route that still holds for the nodes as they are now; routes
+//     that no longer hold, and edges whose node is gone, add nothing.
+interface WHist { graph: RHist; moved: boolean[]; gone: number }
+const fitArb: fc.Arbitrary<WHist> = fc.record({
+  graph: routeArb,
+  moved: fc.array(fc.boolean(), { minLength: RMAX, maxLength: RMAX }),
+  gone: fc.integer({ min: -1, max: RMAX - 1 }),
+});
+oracleProperty({
+  id: 'fit bounds with routes',
+  law: { statement: 'W1 above the property.', authority: 'withRoutes in edgePath.ts', limits: 'Graphs of up to 8 nodes; a moved node shifts by the history nudge.' },
+  owns: ['src/webview/editors/flow/edgePath.ts#withRoutes'],
+  histories: { arbitrary: fitArb, runs: 200, fixedSeeds: [1, 2] },
+  resolve: (h) => ({ ...rPlan(h.graph), moved: h.moved, gone: h.gone }),
+  model: () => null,
+  driver: (p, observe) => {
+    observe('fit', attempt(() => {
+      const { data, routes } = tidyWithRoutes(p.data, p.size, p.data.direction);
+      const now = new Map(data.nodes
+        .filter((_, i) => i !== p.gone)
+        .map((n, i) => [n.id, { x: n.x + (p.moved[i] ? p.nudge : 0), y: n.y, ...p.size(n.id) }]));
+      const rects = [...now.values()];
+      const box = rects.length
+        ? { x: Math.min(...rects.map((r) => r.x)), y: Math.min(...rects.map((r) => r.y)), width: Math.max(...rects.map((r) => r.x + r.w)) - Math.min(...rects.map((r) => r.x)), height: Math.max(...rects.map((r) => r.y + r.h)) - Math.min(...rects.map((r) => r.y)) }
+        : { x: 0, y: 0, width: 0, height: 0 };
+      const edges = data.edges.map((e) => ({ source: e.source, target: e.target, route: routes.get(e.id) }));
+      return { box, edges, now: [...now], got: withRoutes(box, edges, (id) => now.get(id)) };
+    }));
+  },
+  check: (_p, obs) => {
+    const f = value(obs, 'fit') as { box: { x: number; y: number; width: number; height: number }; edges: { source: string; target: string; route?: EdgeRoute }[]; now: [string, Rect][]; got: unknown };
+    if (!f?.box) {return violation('fit', `withRoutes threw: ${JSON.stringify(f)}`, 'W1');}
+    const now = new Map(f.now);
+    let [x0, y0, x1, y1] = [f.box.x, f.box.y, f.box.x + f.box.width, f.box.y + f.box.height];
+    for (const e of f.edges) {
+      const s = now.get(e.source), t = now.get(e.target), r = e.route;
+      // Reference "holds": same ends, each corner within 1px of where it was laid out.
+      const holds = !!r && !!s && !!t && r.source.id === e.source && r.target.id === e.target &&
+        Math.abs(r.source.x - s.x) <= 1 && Math.abs(r.source.y - s.y) <= 1 && Math.abs(r.target.x - t.x) <= 1 && Math.abs(r.target.y - t.y) <= 1;
+      if (!holds) {continue;}
+      for (const q of [...r!.points, ...(r!.label ? [r!.label] : [])]) {
+        [x0, y0, x1, y1] = [Math.min(x0, q.x), Math.min(y0, q.y), Math.max(x1, q.x), Math.max(y1, q.y)];
+      }
+    }
+    return differs('fit', 'W1', f.got, { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }) ?? pass;
+  },
+  calibrations: [
+    {
+      name: 'routes ignored',
+      law: 'W1',
+      corrupt: (t) => {
+        const f = value(t, 'fit') as { box: unknown; got: unknown };
+        if (!f?.got || JSON.stringify(f.got) === JSON.stringify(f.box)) {return undefined;}
+        return t.map((o) => (o.checkpoint === 'fit' ? { ...o, value: { ...f, got: f.box } } : o));
+      },
+    },
   ],
 });

@@ -12,16 +12,24 @@ import {
 } from '@xyflow/react';
 import { CARDINALITIES, CARDINALITY_LABELS, Cardinality, ErRelationship } from '../../format/er';
 import { IconButton, Segmented, Separator } from '../../ui/controls';
+import { routedPath } from '../flow/edgePath';
 import { InlineInput } from '../flow/InlineInput';
+import type { EdgeRoute } from '../flow/layout';
 import type { Side } from '../flow/model';
 import { route, type Rect } from '../flow/routing';
 import { ErActionsContext } from './EntityNode';
 
 // A relationship: drawn between the facing sides of its two entities, with a
-// crow's-foot mark at each end and its label as a pill. When selected, a bar
+// crow's-foot mark at each end and its label as a pill. One Tidy routed round
+// other entities (spanning ranks, or pointing back up) follows that route
+// until an end moves, as in flowcharts (edgePath.ts). When selected, a bar
 // picks each end's cardinality and solid (identifying) vs dashed.
 
-export type ErRFEdge = Edge<{ rel: ErRelationship }, 'rel'>;
+/** `route` is view state from the last Tidy; never written to the fence. */
+export type ErRFEdge = Edge<{ rel: ErRelationship; route?: EdgeRoute }, 'rel'>;
+
+/** ER diagrams run top to bottom, as Mermaid draws them. */
+export const ER_DIRECTION = 'TB' as const;
 
 const POSITION: Record<Side, Position> = {
   top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left,
@@ -76,6 +84,33 @@ const LINE_OPTIONS = [true, false].map((identifying) => ({
   ),
 }));
 
+type End = { x: number; y: number; ox: number; oy: number };
+
+/** The path, label position and each end (with the way the line leaves it): along the route while it holds, else side to side. */
+function shape(source: string, target: string, src: Rect, tgt: Rect, kept: EdgeRoute | undefined) {
+  const routed = routedPath(kept, source, target, src, tgt);
+  if (routed) {
+    return {
+      path: routed.d,
+      lx: routed.label.x,
+      ly: routed.label.y,
+      start: { x: routed.start.x, y: routed.start.y, ox: routed.leaving.x, oy: routed.leaving.y } as End,
+      end: { x: routed.tip.x, y: routed.tip.y, ox: -routed.heading.x, oy: -routed.heading.y } as End,
+    };
+  }
+  const { from, to } = route(src, tgt, ER_DIRECTION);
+  const [path, lx, ly] = getSmoothStepPath({
+    sourceX: from.x, sourceY: from.y, sourcePosition: POSITION[from.side],
+    targetX: to.x, targetY: to.y, targetPosition: POSITION[to.side],
+    borderRadius: 10, offset: 28,
+  });
+  return {
+    path, lx, ly,
+    start: { x: from.x, y: from.y, ox: OUTWARD[from.side][0], oy: OUTWARD[from.side][1] } as End,
+    end: { x: to.x, y: to.y, ox: OUTWARD[to.side][0], oy: OUTWARD[to.side][1] } as End,
+  };
+}
+
 export function RelationEdge({ id, source, target, data, selected }: EdgeProps<ErRFEdge>) {
   const a = useContext(ErActionsContext);
   const src = useInternalNode(source);
@@ -84,12 +119,7 @@ export function RelationEdge({ id, source, target, data, selected }: EdgeProps<E
     return null;
   }
   const { rel } = data;
-  const { from, to } = route(rectOf(src), rectOf(tgt), 'LR');
-  const [path, lx, ly] = getSmoothStepPath({
-    sourceX: from.x, sourceY: from.y, sourcePosition: POSITION[from.side],
-    targetX: to.x, targetY: to.y, targetPosition: POSITION[to.side],
-    borderRadius: 10, offset: 28,
-  });
+  const { path, lx, ly, start, end } = shape(source, target, rectOf(src), rectOf(tgt), data.route);
   const editing = a.editingEdge === id;
   const sel = selected ? ' is-selected' : '';
   const mark = `lv-er-mark${sel}`;
@@ -98,8 +128,8 @@ export function RelationEdge({ id, source, target, data, selected }: EdgeProps<E
     <>
       <path className="react-flow__edge-interaction" d={path} fill="none" strokeOpacity={0} strokeWidth={16} />
       <path className={`lv-flow-edge${rel.identifying ? '' : ' lv-flow-edge--dotted'}${sel}`} d={path} fill="none" />
-      <CrowFoot x={from.x} y={from.y} ox={OUTWARD[from.side][0]} oy={OUTWARD[from.side][1]} card={rel.left} className={mark} />
-      <CrowFoot x={to.x} y={to.y} ox={OUTWARD[to.side][0]} oy={OUTWARD[to.side][1]} card={rel.right} className={mark} />
+      <CrowFoot x={start.x} y={start.y} ox={start.ox} oy={start.oy} card={rel.left} className={mark} />
+      <CrowFoot x={end.x} y={end.y} ox={end.ox} oy={end.oy} card={rel.right} className={mark} />
       {(rel.label || editing) && (
         <EdgeLabelRenderer>
           <div
