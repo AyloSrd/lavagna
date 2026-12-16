@@ -37,8 +37,10 @@
 import fc from 'fast-check';
 import dagre from '@dagrejs/dagre';
 import { differs, oracleProperty, pass, violation, type Observation } from '@tanstack/oracles';
-import type { FlowData, FlowDirection, FlowEdge } from '../../webview/format/mermaid';
-import { tidy } from '../../webview/editors/flow/layout';
+import { SHAPE_LABELS, type FlowData, type FlowDirection, type FlowEdge, type MermaidShape } from '../../webview/format/mermaid';
+import { tidy, tidyWithRoutes, type EdgeRoute } from '../../webview/editors/flow/layout';
+import { midpoint, roundedPath, routedPath, withRoutes } from '../../webview/editors/flow/edgePath';
+import { clipToOutline, outlineOf, POLYGONS, polygonPoints } from '../../webview/editors/flow/outline';
 import { route, type Rect } from '../../webview/editors/flow/routing';
 
 type Size = { w: number; h: number };
@@ -437,4 +439,365 @@ oracleProperty({
     const x = (id: string) => out.nodes.find((n) => n.id === id)!.x;
     return differs('laid', 'R1', crossedCopies(k, x), e.crossed) ?? pass;
   },
+});
+
+// ==== edge routes =============================================================================
+// Authority: the EdgeRoute comment in layout.ts and the header of edgePath.ts.
+//  T1 which: right after Tidy, every edge pointing back against the direction has a route, and no
+//     edge that steps to the next rank has one.
+//  T2 holds: a route holds for the edge as laid out (its ends' ids and corners), and the path drawn
+//     along it starts on the source's border and ends on the target's.
+//  T3 clear: a route's waypoints between its ends lie outside every node, and a routed label lies
+//     outside every node.
+//  T4 fallback: once either end moves by more than 1px, or the edge is reversed, the route no
+//     longer holds (the editor then draws the plain node-to-node path).
+//  T5 drawn: the label sits where dagre left room for it (a labelled edge) or halfway along the
+//     drawn path (an unlabelled one), and the arrow's heading is the unit vector of the last
+//     segment, into the target; `start` is where the path begins, and `leaving` the unit vector of
+//     the first segment, away from the source (crow's-foot marks sit along both). An empty graph
+//     has no routes.
+// "Border" in T2 is the outline drawn for the node's shape (shapes.tsx), not its bounding box.
+// LIMITS: a straight segment between two waypoints can still clip a node's corner (measured: 0.6%
+// of routed edges on random graphs). Self-loops and dangling edges get no route. A cylinder's caps
+// are matched within 0.5px.
+interface RHist { n: number; edges: [number, number, boolean][]; w: number[]; h: number[]; shapes: MermaidShape[]; direction: FlowDirection; nudge: number }
+const SHAPES = Object.keys(SHAPE_LABELS) as MermaidShape[];
+const ELLIPSES: ReadonlySet<MermaidShape> = new Set(['circle', 'doublecircle', 'stadium']);
+type XY = { x: number; y: number };
+const segDist = (p: XY, a: XY, b: XY) => {
+  const ex = b.x - a.x, ey = b.y - a.y, len2 = ex * ex + ey * ey;
+  const u = len2 ? Math.max(0, Math.min(1, ((p.x - a.x) * ex + (p.y - a.y) * ey) / len2)) : 0;
+  return Math.hypot(p.x - a.x - u * ex, p.y - a.y - u * ey);
+};
+/** Reference: the polygon shapes as shapes.tsx has always drawn them (SVG `points`, 0..100 box). */
+const DRAWN: Partial<Record<MermaidShape, string>> = {
+  odd: '0,0 90,0 100,50 90,100 0,100',
+  diamond: '50,0 100,50 50,100 0,50',
+  hexagon: '20,0 80,0 100,50 80,100 20,100 0,50',
+  lean_right: '18,0 100,0 82,100 0,100',
+  lean_left: '0,0 82,0 100,100 18,100',
+  trapezoid: '18,0 82,0 100,100 0,100',
+  inv_trapezoid: '0,0 100,0 82,100 18,100',
+};
+/** Reference: how far p is from the outline shapes.tsx draws for `shape` over rect r, and the tolerance. */
+function offOutline(p: XY, r: Rect, shape: MermaidShape | undefined): { off: number; tol: number } {
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  const at = ([x, y]: readonly [number, number]) => ({ x: r.x + (x / 100) * r.w, y: r.y + (y / 100) * r.h });
+  if (shape && ELLIPSES.has(shape)) {
+    // Exact on the ellipse means the normalised radius is 1.
+    return { off: Math.abs(Math.hypot((p.x - cx) / (r.w / 2), (p.y - cy) / (r.h / 2)) - 1) * Math.max(r.w, r.h), tol: 1e-6 };
+  }
+  if (shape === 'cylinder') {
+    const side = Math.min(segDist(p, at([0, 12]), at([0, 88])), segDist(p, at([100, 12]), at([100, 88])));
+    const capOff = (capY: number, outward: 1 | -1) => {
+      const ny = (p.y - (r.y + (capY / 100) * r.h)) / (0.12 * r.h);
+      if (ny * outward > 0.01) {return Infinity;} // the inner half of the cap is not drawn as the outline
+      return Math.abs(Math.hypot((p.x - cx) / (r.w / 2), ny) - 1) * 0.12 * r.h;
+    };
+    return { off: Math.min(side, capOff(12, 1), capOff(88, -1)), tol: 0.5 };
+  }
+  const poly = ((shape && DRAWN[shape]) || '0,0 100,0 100,100 0,100').split(' ').map((xy: string) => xy.split(',').map(Number) as [number, number]);
+  const pts = poly.map(at);
+  return { off: Math.min(...pts.map((a, i) => segDist(p, a, pts[(i + 1) % pts.length]!))), tol: 1e-6 };
+}
+const RMAX = 8;
+const routeArb: fc.Arbitrary<RHist> = fc.record({
+  n: fc.integer({ min: 0, max: RMAX }),
+  edges: fc.array(fc.tuple(fc.nat(RMAX - 1), fc.nat(RMAX - 1), fc.boolean()), { minLength: 1, maxLength: 12 }),
+  w: fc.array(fc.integer({ min: 40, max: 240 }), { minLength: RMAX, maxLength: RMAX }),
+  h: fc.array(fc.integer({ min: 30, max: 90 }), { minLength: RMAX, maxLength: RMAX }),
+  shapes: fc.array(fc.constantFrom(...SHAPES), { minLength: RMAX, maxLength: RMAX }),
+  direction: fc.constantFrom(...DIRS),
+  nudge: fc.integer({ min: 2, max: 40 }),
+});
+const rPlan = (h: RHist) => {
+  const ids = Array.from({ length: h.n }, (_, i) => `n${i}`);
+  const edges: FlowEdge[] = (h.n ? h.edges : [])
+    .map(([a, b, l]) => [a % h.n, b % h.n, l] as const)
+    .filter(([a, b]) => a !== b)
+    .map(([a, b, l], i) => ({ id: `e${i}`, source: ids[a]!, target: ids[b]!, stroke: 'normal', arrow: 'point', ...(l ? { label: 'a label' } : {}) }));
+  return {
+    data: { direction: h.direction, nodes: ids.map((id, i) => ({ id, shape: h.shapes[i]!, label: id, x: 0, y: 0 })), edges } as FlowData,
+    shapeOf: (id: string) => h.shapes[Number(id.slice(1))]!,
+    size: (id: string) => ({ w: h.w[Number(id.slice(1))]!, h: h.h[Number(id.slice(1))]! }),
+    nudge: h.nudge,
+  };
+};
+/** Reference: the point at half a polyline's length (independent of edgePath.midpoint). */
+function halfway(pts: { x: number; y: number }[]): { x: number; y: number } {
+  if (!pts.length) {return { x: 0, y: 0 };}
+  const segs = pts.slice(1).map((q, i) => ({ a: pts[i]!, b: q, len: Math.hypot(q.x - pts[i]!.x, q.y - pts[i]!.y) }));
+  let want = segs.reduce((t, sg) => t + sg.len, 0) / 2;
+  for (const sg of segs) {
+    if (sg.len > 0 && want <= sg.len) {return { x: sg.a.x + ((sg.b.x - sg.a.x) * want) / sg.len, y: sg.a.y + ((sg.b.y - sg.a.y) * want) / sg.len };}
+    want -= sg.len;
+  }
+  return pts[pts.length - 1]!;
+}
+const insideBox = (p: { x: number; y: number }, r: Rect) => p.x > r.x + 1 && p.x < r.x + r.w - 1 && p.y > r.y + 1 && p.y < r.y + r.h - 1;
+oracleProperty({
+  id: 'flow tidy edge routes',
+  law: { statement: 'T1 to T4 above the property.', authority: 'EdgeRoute in layout.ts; edgePath.ts header', limits: 'A segment can clip a node corner; no routes for self-loops or dangling edges.' },
+  owns: ['src/webview/editors/flow/layout.ts', 'src/webview/editors/flow/edgePath.ts'],
+  histories: { arbitrary: routeArb, runs: 300, fixedSeeds: [1, 2] },
+  resolve: rPlan,
+  model: () => null,
+  driver: (p, observe) => {
+    const out = attempt(() => {
+      const { data, routes } = tidyWithRoutes(p.data, p.size, p.data.direction);
+      const rect = (id: string): Rect => { const n = data.nodes.find((x) => x.id === id)!; return { x: n.x, y: n.y, ...p.size(id) }; };
+      return {
+        nodes: data.nodes,
+        routeCount: routes.size,
+        edges: data.edges.map((e) => {
+          const r = routes.get(e.id);
+          const s = rect(e.source), t = rect(e.target);
+          const moved = (q: Rect) => ({ ...q, x: q.x + p.nudge, y: q.y - p.nudge });
+          return {
+            id: e.id, source: e.source, target: e.target, route: r ?? null,
+            drawn: routedPath(r, e.source, e.target, s, t, outlineOf(p.shapeOf(e.source)), outlineOf(p.shapeOf(e.target))),
+            afterSourceMoved: routedPath(r, e.source, e.target, moved(s), t) !== null,
+            afterTargetMoved: routedPath(r, e.source, e.target, s, moved(t)) !== null,
+            // One axis at a time, so each coordinate's check is tried on its own.
+            afterOneAxis: [
+              routedPath(r, e.source, e.target, { ...s, x: s.x + p.nudge }, t),
+              routedPath(r, e.source, e.target, { ...s, y: s.y + p.nudge }, t),
+              routedPath(r, e.source, e.target, s, { ...t, x: t.x - p.nudge }),
+              routedPath(r, e.source, e.target, s, { ...t, y: t.y - p.nudge }),
+            ].some((x) => x !== null),
+            afterReversed: routedPath(r, e.target, e.source, t, s) !== null,
+            afterOtherEnd: routedPath(r, e.source, `${e.target}_`, s, t) !== null || routedPath(r, `${e.source}_`, e.target, s, t) !== null,
+            afterOnePixel: routedPath(r, e.source, e.target, { ...s, x: s.x + 1, y: s.y + 1 }, { ...t, x: t.x - 1, y: t.y + 1 }) !== null,
+          };
+        }),
+      };
+    });
+    observe('routes', out);
+  },
+  check: (p, obs) => {
+    const out = value(obs, 'routes') as { nodes: FlowData['nodes']; routeCount: number; edges: { id: string; source: string; target: string; route: EdgeRoute | null; drawn: ReturnType<typeof routedPath>; afterSourceMoved: boolean; afterTargetMoved: boolean; afterOneAxis: boolean; afterReversed: boolean; afterOtherEnd: boolean; afterOnePixel: boolean }[] } | { threw: string };
+    if (!out || 'threw' in out) {return violation('routes', `tidyWithRoutes threw: ${JSON.stringify(out)}`, 'T2');}
+    if (!out.nodes.length && out.routeCount !== 0) {return violation('routes', 'an empty graph has routes', 'T5');}
+    const rect = (id: string): Rect => { const n = out.nodes.find((x) => x.id === id)!; return { x: n.x, y: n.y, ...p.size(id) }; };
+    const d = p.data.direction;
+    const H = d === 'LR' || d === 'RL', fwd = d === 'BT' || d === 'RL' ? -1 : 1;
+    const along = (r: Rect) => fwd * (H ? r.x + r.w / 2 : r.y + r.h / 2);
+    // Ranks: the distinct node centres along the flow.
+    const rows: number[] = [];
+    for (const v of out.nodes.map((n) => along(rect(n.id))).sort((a, b) => a - b)) {
+      if (!rows.length || v - rows[rows.length - 1]! > 1.5) {rows.push(v);}
+    }
+    const rank = (id: string) => rows.findIndex((r) => Math.abs(r - along(rect(id))) <= 1.5);
+    for (const e of out.edges) {
+      const s = rect(e.source), t = rect(e.target);
+      const back = along(t) <= along(s);
+      if (back && !e.route) {return violation('routes', `${e.source} -> ${e.target} points back but has no route`, 'T1');}
+      if (rank(e.target) - rank(e.source) === 1 && e.route) {return violation('routes', `${e.source} -> ${e.target} steps to the next rank but has a route`, 'T1');}
+      if (!e.route) {continue;}
+      if (!e.drawn) {return violation('routes', `the route of ${e.source} -> ${e.target} does not hold right after Tidy`, 'T2');}
+      const finite = (q: unknown) => !!q && Number.isFinite((q as { x: number }).x) && Number.isFinite((q as { y: number }).y);
+      if (typeof e.drawn.d !== 'string' || !finite(e.drawn.tip) || !finite(e.drawn.label) || !finite(e.drawn.heading)) {
+        return violation('routes', `the drawn path of ${e.source} -> ${e.target} is incomplete`, 'T5', { actual: e.drawn, expected: 'd, tip, label and heading' });
+      }
+      if (e.route.label && !finite(e.route.label)) {return violation('routes', `the label room of ${e.source} -> ${e.target} has no position`, 'T5', { actual: e.route.label, expected: 'x and y' });}
+      const start = e.drawn.d.match(/^M(\S+) (\S+)/);
+      if (!start) {return violation('routes', `the path of ${e.source} -> ${e.target} does not start with M`, 'T2', { actual: e.drawn.d, expected: 'M x y …' });}
+      const offS = offOutline({ x: +start[1]!, y: +start[2]! }, s, p.shapeOf(e.source));
+      const offT = offOutline(e.drawn.tip, t, p.shapeOf(e.target));
+      if (!(offS.off <= offS.tol) || !(offT.off <= offT.tol)) {
+        return violation('routes', `${e.source} -> ${e.target} does not run outline to outline`, 'T2', { actual: { start: start.slice(1), tip: e.drawn.tip, off: [offS.off, offT.off] }, expected: { source: [s, p.shapeOf(e.source)], target: [t, p.shapeOf(e.target)] } });
+      }
+      const others = out.nodes.filter((n) => n.id !== e.source && n.id !== e.target).map((n) => rect(n.id));
+      const inner = e.route.points.slice(1, -1);
+      const hit = inner.find((q) => others.some((o) => insideBox(q, o)));
+      if (hit) {return violation('routes', `a waypoint of ${e.source} -> ${e.target} lies inside a node`, 'T3', { actual: hit, expected: 'outside every node' });}
+      if (e.route.label && out.nodes.some((n) => insideBox(e.route!.label!, rect(n.id)))) {return violation('routes', `the label of ${e.source} -> ${e.target} lies on a node`, 'T3');}
+      if (e.afterSourceMoved || e.afterTargetMoved || e.afterOneAxis || e.afterReversed || e.afterOtherEnd) {return violation('routes', `the route of ${e.source} -> ${e.target} still holds after a move or reversal`, 'T4');}
+      if (!e.afterOnePixel) {return violation('routes', `the route of ${e.source} -> ${e.target} drops after a 1px move`, 'T4');}
+      const labelled = !!p.data.edges.find((x) => x.id === e.id)?.label;
+      if (labelled !== !!e.route.label) {return violation('routes', `${e.source} -> ${e.target}: label room ${e.route.label ? 'without' : 'missing for'} a label`, 'T5');}
+      const drawnPts = [{ x: +start[1]!, y: +start[2]! }, ...inner, e.drawn.tip];
+      const owedLabel = e.route.label ?? halfway(drawnPts);
+      if (!(Math.hypot(e.drawn.label.x - owedLabel.x, e.drawn.label.y - owedLabel.y) <= 1e-6)) {return violation('routes', `the label of ${e.source} -> ${e.target} is misplaced`, 'T5', { actual: e.drawn.label, expected: owedLabel });}
+      if (!finite(e.drawn.start) || !(Math.hypot(e.drawn.start.x - +start[1]!, e.drawn.start.y - +start[2]!) <= 1e-9) ) {return violation('routes', `the start of ${e.source} -> ${e.target} is not where its path begins`, 'T5', { actual: e.drawn.start, expected: start.slice(1) });}
+      const first = inner[0]!;
+      const firstLen = Math.hypot(first.x - e.drawn.start.x, first.y - e.drawn.start.y);
+      const owedLeaving = { x: (first.x - e.drawn.start.x) / firstLen, y: (first.y - e.drawn.start.y) / firstLen };
+      if (!finite(e.drawn.leaving) || !(Math.hypot(e.drawn.leaving.x - owedLeaving.x, e.drawn.leaving.y - owedLeaving.y) <= 1e-6)) {return violation('routes', `${e.source} -> ${e.target} leaves its source the wrong way`, 'T5', { actual: e.drawn.leaving, expected: owedLeaving });}
+      const last = inner[inner.length - 1]!;
+      const len = Math.hypot(e.drawn.tip.x - last.x, e.drawn.tip.y - last.y);
+      const owedHeading = { x: (e.drawn.tip.x - last.x) / len, y: (e.drawn.tip.y - last.y) / len };
+      if (!(Math.hypot(e.drawn.heading.x - owedHeading.x, e.drawn.heading.y - owedHeading.y) <= 1e-6)) {return violation('routes', `the arrow of ${e.source} -> ${e.target} points the wrong way`, 'T5', { actual: e.drawn.heading, expected: owedHeading });}
+    }
+    return pass;
+  },
+  calibrations: [
+    {
+      name: 'a back edge loses its route',
+      law: 'T1',
+      corrupt: (t, p) => {
+        const out = value(t, 'routes') as { nodes: FlowData['nodes']; edges: { source: string; target: string; route: unknown }[] };
+        if (!out?.edges) {return undefined;}
+        const d = p.data.direction, H = d === 'LR' || d === 'RL', fwd = d === 'BT' || d === 'RL' ? -1 : 1;
+        const along = (id: string) => { const n = out.nodes.find((x) => x.id === id)!; const z = p.size(id); return fwd * (H ? n.x + z.w / 2 : n.y + z.h / 2); };
+        const i = out.edges.findIndex((e) => e.route && along(e.target) <= along(e.source));
+        if (i < 0) {return undefined;}
+        return [{ checkpoint: 'routes', value: { ...out, edges: out.edges.map((e, k) => (k === i ? { ...e, route: null } : e)) } }];
+      },
+    },
+    {
+      name: 'a route survives its end moving',
+      law: 'T4',
+      corrupt: (t) => {
+        const out = value(t, 'routes') as { nodes: unknown[]; edges: { route: unknown; afterSourceMoved: boolean }[] };
+        const i = out?.edges?.findIndex((e) => e.route) ?? -1;
+        if (i < 0) {return undefined;}
+        return [{ checkpoint: 'routes', value: { ...out, edges: out.edges.map((e, k) => (k === i ? { ...e, afterSourceMoved: true } : e)) } }];
+      },
+    },
+  ],
+});
+
+// ==== edge path geometry ======================================================================
+// Authority: the comments in edgePath.ts.
+//  G1 clip: clipToOutline returns the point where the ray from the rect's centre towards p crosses
+//     the outline shapes.tsx draws for the shape over that rect (on the outline, on that ray); p at
+//     the centre gives the centre. (Authority: outline.ts; a cylinder's caps within 0.5px.)
+//  G2 corners: roundedPath is `M` at the first point, then for each inner point either a straight
+//     `L` to it (when the corner radius r = min(10, half of either segment) is under 0.5) or an `L`
+//     to the point r before it, a `Q` round it to the point r after it; then `L` to the last point.
+//     No points give ''.
+//  G3 midpoint: the point at half the polyline's length; no points give (0, 0); a polyline of
+//     zero length gives its last point.
+//  G4 drawn: each polygon shape is drawn with the points it has always had (DRAWN), and an edge
+//     end with no shape known is clipped to the box.
+const pt = fc.record({ x: fc.integer({ min: -60, max: 60 }), y: fc.integer({ min: -60, max: 60 }) });
+interface GHist { rect: { x: number; y: number; w: number; h: number }; shape: MermaidShape | undefined; p: { x: number; y: number }; atCentre: boolean; line: { x: number; y: number }[] }
+const geomArb: fc.Arbitrary<GHist> = fc.record({
+  rect: fc.record({ x: fc.integer({ min: -50, max: 50 }), y: fc.integer({ min: -50, max: 50 }), w: fc.integer({ min: 2, max: 80 }), h: fc.integer({ min: 2, max: 80 }) }),
+  shape: fc.option(fc.constantFrom(...SHAPES), { nil: undefined, freq: 6 }),
+  p: pt,
+  atCentre: fc.boolean(),
+  // Short polylines with repeats, so zero-length segments and tight corners occur.
+  line: fc.array(fc.oneof(pt, fc.constant({ x: 0, y: 0 }), fc.constant({ x: 3, y: 0 })), { maxLength: 6 }),
+});
+/** Reference SVG for G2, from the law's own words. */
+function owedPath(ps: { x: number; y: number }[]): string {
+  if (!ps.length) {return '';}
+  const out = [`M${ps[0]!.x} ${ps[0]!.y}`];
+  for (let i = 1; i < ps.length; i++) {
+    const v = ps[i]!, u = ps[i - 1]!, w = ps[i + 1];
+    if (!w) {out.push(`L${v.x} ${v.y}`); break;}
+    const inLen = Math.hypot(v.x - u.x, v.y - u.y), outLen = Math.hypot(w.x - v.x, w.y - v.y);
+    const r = Math.min(10, inLen / 2, outLen / 2);
+    if (r < 0.5) {out.push(`L${v.x} ${v.y}`); continue;}
+    out.push(`L${v.x - ((v.x - u.x) / inLen) * r} ${v.y - ((v.y - u.y) / inLen) * r} Q${v.x} ${v.y} ${v.x + ((w.x - v.x) / outLen) * r} ${v.y + ((w.y - v.y) / outLen) * r}`);
+  }
+  return out.join(' ');
+}
+const near = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y) <= 1e-6;
+oracleProperty({
+  id: 'edge path geometry',
+  law: { statement: 'G1 to G3 above the property.', authority: 'edgePath.ts and outline.ts comments', limits: 'Integer inputs within ±60; rects at least 2px; cylinder caps within 0.5px.' },
+  owns: ['src/webview/editors/flow/outline.ts',  'src/webview/editors/flow/edgePath.ts#roundedPath', 'src/webview/editors/flow/edgePath.ts#midpoint'],
+  work: { ratio: 1.0 }, // the midpoint scan stops at the halfway segment
+  histories: { arbitrary: geomArb, runs: 400, fixedSeeds: [1, 2] },
+  model: () => null,
+  driver: (h, observe) => {
+    const c = { x: h.rect.x + h.rect.w / 2, y: h.rect.y + h.rect.h / 2 };
+    const p = h.atCentre ? c : h.p;
+    observe('clip', attempt(() => ({ p, got: clipToOutline(h.rect, p, outlineOf(h.shape)) })));
+    observe('drawn', attempt(() => (h.shape && h.shape in POLYGONS ? polygonPoints(POLYGONS[h.shape as keyof typeof POLYGONS]) : null)));
+    observe('path', attempt(() => roundedPath(h.line)));
+    observe('mid', attempt(() => midpoint(h.line)));
+  },
+  check: (h, obs) => {
+    const clip = value(obs, 'clip') as { p: { x: number; y: number }; got: { x: number; y: number } };
+    const r = h.rect, c = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+    if (!clip?.got) {return violation('clip', `clipToOutline gave ${JSON.stringify(clip)}`, 'G1');}
+    const g = clip.got, p = clip.p;
+    if (p.x === c.x && p.y === c.y) {
+      if (!near(g, c)) {return violation('clip', 'the centre does not clip to itself', 'G1', { actual: g, expected: c });}
+    } else {
+      const o = offOutline(g, r, h.shape);
+      const onOutline = o.off <= o.tol;
+      const crossZ = (p.x - c.x) * (g.y - c.y) - (p.y - c.y) * (g.x - c.x);
+      const dot = (p.x - c.x) * (g.x - c.x) + (p.y - c.y) * (g.y - c.y);
+      if (!onOutline || Math.abs(crossZ) > 1e-6 * Math.max(1, Math.hypot(p.x - c.x, p.y - c.y) * Math.hypot(g.x - c.x, g.y - c.y)) || dot <= 0) {
+        return violation('clip', 'the clipped point is not where the ray crosses the outline', 'G1', { actual: g, expected: { rect: r, shape: h.shape, towards: p } });
+      }
+    }
+    const drawn = h.shape ? DRAWN[h.shape] ?? null : null;
+    return differs('drawn', 'G4', value(obs, 'drawn'), drawn) ?? differs('path', 'G2', value(obs, 'path'), owedPath(h.line)) ?? (() => {
+      const m = value(obs, 'mid') as { x: number; y: number };
+      const owed = halfway(h.line);
+      return m && near(m, owed) ? pass : violation('mid', 'the midpoint is not halfway along', 'G3', { actual: m, expected: owed });
+    })();
+  },
+  calibrations: [
+    { name: 'clipped point pushed off the border', law: 'G1', corrupt: (t) => { const cl = value(t, 'clip') as { p: unknown; got: { x: number; y: number } }; return cl?.got ? t.map((o) => (o.checkpoint === 'clip' ? { ...o, value: { ...cl, got: { x: cl.got.x + 3, y: cl.got.y + 3 } } } : o)) : undefined; } },
+    { name: 'corners left sharp', law: 'G2', corrupt: (t, h) => (owedPath(h.line).includes('Q') ? t.map((o) => (o.checkpoint === 'path' ? { ...o, value: `M${h.line.map((q) => `${q.x} ${q.y}`).join(' L')}` } : o)) : undefined) },
+  ],
+});
+
+// ==== fit bounds ==============================================================================
+// Authority: withRoutes in edgePath.ts (used by both editors' fit view).
+//  W1 bounds: the box withRoutes returns is the smallest box holding the nodes' box and every point
+//     (waypoints and label) of each route that still holds for the nodes as they are now; routes
+//     that no longer hold, and edges whose node is gone, add nothing.
+interface WHist { graph: RHist; moved: boolean[]; gone: number }
+const fitArb: fc.Arbitrary<WHist> = fc.record({
+  graph: routeArb,
+  moved: fc.array(fc.boolean(), { minLength: RMAX, maxLength: RMAX }),
+  gone: fc.integer({ min: -1, max: RMAX - 1 }),
+});
+oracleProperty({
+  id: 'fit bounds with routes',
+  law: { statement: 'W1 above the property.', authority: 'withRoutes in edgePath.ts', limits: 'Graphs of up to 8 nodes; a moved node shifts by the history nudge.' },
+  owns: ['src/webview/editors/flow/edgePath.ts#withRoutes'],
+  histories: { arbitrary: fitArb, runs: 200, fixedSeeds: [1, 2] },
+  resolve: (h) => ({ ...rPlan(h.graph), moved: h.moved, gone: h.gone }),
+  model: () => null,
+  driver: (p, observe) => {
+    observe('fit', attempt(() => {
+      const { data, routes } = tidyWithRoutes(p.data, p.size, p.data.direction);
+      const now = new Map(data.nodes
+        .filter((_, i) => i !== p.gone)
+        .map((n, i) => [n.id, { x: n.x + (p.moved[i] ? p.nudge : 0), y: n.y, ...p.size(n.id) }]));
+      const rects = [...now.values()];
+      const box = rects.length
+        ? { x: Math.min(...rects.map((r) => r.x)), y: Math.min(...rects.map((r) => r.y)), width: Math.max(...rects.map((r) => r.x + r.w)) - Math.min(...rects.map((r) => r.x)), height: Math.max(...rects.map((r) => r.y + r.h)) - Math.min(...rects.map((r) => r.y)) }
+        : { x: 0, y: 0, width: 0, height: 0 };
+      const edges = data.edges.map((e) => ({ source: e.source, target: e.target, route: routes.get(e.id) }));
+      return { box, edges, now: [...now], got: withRoutes(box, edges, (id) => now.get(id)) };
+    }));
+  },
+  check: (_p, obs) => {
+    const f = value(obs, 'fit') as { box: { x: number; y: number; width: number; height: number }; edges: { source: string; target: string; route?: EdgeRoute }[]; now: [string, Rect][]; got: unknown };
+    if (!f?.box) {return violation('fit', `withRoutes threw: ${JSON.stringify(f)}`, 'W1');}
+    const now = new Map(f.now);
+    let [x0, y0, x1, y1] = [f.box.x, f.box.y, f.box.x + f.box.width, f.box.y + f.box.height];
+    for (const e of f.edges) {
+      const s = now.get(e.source), t = now.get(e.target), r = e.route;
+      // Reference "holds": same ends, each corner within 1px of where it was laid out.
+      const holds = !!r && !!s && !!t && r.source.id === e.source && r.target.id === e.target &&
+        Math.abs(r.source.x - s.x) <= 1 && Math.abs(r.source.y - s.y) <= 1 && Math.abs(r.target.x - t.x) <= 1 && Math.abs(r.target.y - t.y) <= 1;
+      if (!holds) {continue;}
+      for (const q of [...r!.points, ...(r!.label ? [r!.label] : [])]) {
+        [x0, y0, x1, y1] = [Math.min(x0, q.x), Math.min(y0, q.y), Math.max(x1, q.x), Math.max(y1, q.y)];
+      }
+    }
+    return differs('fit', 'W1', f.got, { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }) ?? pass;
+  },
+  calibrations: [
+    {
+      name: 'routes ignored',
+      law: 'W1',
+      corrupt: (t) => {
+        const f = value(t, 'fit') as { box: unknown; got: unknown };
+        if (!f?.got || JSON.stringify(f.got) === JSON.stringify(f.box)) {return undefined;}
+        return t.map((o) => (o.checkpoint === 'fit' ? { ...o, value: { ...f, got: f.box } } : o));
+      },
+    },
+  ],
 });

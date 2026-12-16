@@ -9,18 +9,28 @@ import {
   type EdgeProps,
   type InternalNode,
 } from '@xyflow/react';
-import { EDGE_STYLES, EdgeArrow, EdgeStroke } from '../../format/mermaid';
+import { EDGE_STYLES, EdgeArrow, EdgeStroke, type FlowDirection, type MermaidShape } from '../../format/mermaid';
 import { IconButton, Segmented, Separator } from '../../ui/controls';
 import { FlowActionsContext } from './actions';
+import { routedPath } from './edgePath';
 import { InlineInput } from './InlineInput';
+import type { EdgeRoute } from './layout';
 import { DEFAULT_SIZE, edgeOp, type Side } from './model';
+import { outlineOf, type Outline } from './outline';
 import { route, type Rect } from './routing';
 
 // A flowchart link, drawn between the sides of the two nodes that face each
 // other (see routing.ts) instead of fixed handles, with its label as a pill.
-// When selected it shows a bar with the six mermaid line styles.
+// An edge Tidy routed round the other nodes (pointing back, or spanning
+// ranks) follows that route until one of its ends is moved. When selected it
+// shows a bar with the six mermaid line styles.
 
-export type FlowEdgeData = { stroke: EdgeStroke; arrow: EdgeArrow };
+export type FlowEdgeData = {
+  stroke: EdgeStroke;
+  arrow: EdgeArrow;
+  /** View state from the last Tidy; never written to the fence. */
+  route?: EdgeRoute;
+};
 export type FlowRFEdge = Edge<FlowEdgeData, 'flow'>;
 
 const POSITION: Record<Side, Position> = {
@@ -36,6 +46,11 @@ function rectOf(n: InternalNode): Rect {
     w: n.measured.width ?? DEFAULT_SIZE.w,
     h: n.measured.height ?? DEFAULT_SIZE.h,
   };
+}
+
+/** The shape a node is drawn as (FlowEditor puts it in the node's data). */
+function shapeOf(n: InternalNode): MermaidShape | undefined {
+  return (n.data as { shape?: MermaidShape } | undefined)?.shape;
 }
 
 /** Small line icon for one of the six styles. */
@@ -55,14 +70,28 @@ const STYLE_OPTIONS = EDGE_STYLES.map((s) => ({
   content: <EdgeStyleIcon stroke={s.stroke} arrow={s.arrow} />,
 }));
 
-export function FlowEdgeView({ id, source, target, data, label, selected }: EdgeProps<FlowRFEdge>) {
-  const a = useContext(FlowActionsContext);
-  const src = useInternalNode(source);
-  const tgt = useInternalNode(target);
-  if (!src || !tgt) {
-    return null;
+/** Arrowhead: tip on the node's border, base 9px back along the way in. */
+function arrowHead(tip: { x: number; y: number }, ux: number, uy: number): string {
+  const bx = tip.x - ux * 9;
+  const by = tip.y - uy * 9;
+  return `M${tip.x} ${tip.y} L${bx - uy * 5} ${by + ux * 5} L${bx + uy * 5} ${by - ux * 5} Z`;
+}
+
+/** The edge's path, label position and arrowhead: along its route if it still holds, else node to node. */
+function shape(
+  source: string,
+  target: string,
+  src: Rect,
+  tgt: Rect,
+  outlines: [Outline, Outline],
+  direction: FlowDirection,
+  kept: EdgeRoute | undefined,
+) {
+  const routed = routedPath(kept, source, target, src, tgt, ...outlines);
+  if (routed) {
+    return { path: routed.d, lx: routed.label.x, ly: routed.label.y, head: arrowHead(routed.tip, routed.heading.x, routed.heading.y) };
   }
-  const { from, to } = route(rectOf(src), rectOf(tgt), a.direction);
+  const { from, to } = route(src, tgt, direction);
   const [path, lx, ly] = getSmoothStepPath({
     sourceX: from.x,
     sourceY: from.y,
@@ -73,13 +102,23 @@ export function FlowEdgeView({ id, source, target, data, label, selected }: Edge
     borderRadius: 10,
     offset: 24,
   });
+  const [ix, iy] = INWARD[to.side];
+  return { path, lx, ly, head: arrowHead(to, ix, iy) };
+}
+
+export function FlowEdgeView({ id, source, target, data, label, selected }: EdgeProps<FlowRFEdge>) {
+  const a = useContext(FlowActionsContext);
+  const src = useInternalNode(source);
+  const tgt = useInternalNode(target);
+  if (!src || !tgt) {
+    return null;
+  }
+  const outlines: [Outline, Outline] = [outlineOf(shapeOf(src)), outlineOf(shapeOf(tgt))];
+  const { path, lx, ly, head } = shape(source, target, rectOf(src), rectOf(tgt), outlines, a.direction, data?.route);
   const stroke = data?.stroke ?? 'normal';
   const arrow = data?.arrow ?? 'point';
   const text = label ? String(label) : '';
   const editing = a.editingEdgeId === id;
-  const [ix, iy] = INWARD[to.side];
-  // Arrowhead: tip on the node's border, base 9px back along the way in.
-  const head = `M${to.x} ${to.y} L${to.x - ix * 9 - iy * 5} ${to.y - iy * 9 - ix * 5} L${to.x - ix * 9 + iy * 5} ${to.y - iy * 9 + ix * 5} Z`;
   const cls = `lv-flow-edge lv-flow-edge--${stroke}${selected ? ' is-selected' : ''}`;
 
   return (

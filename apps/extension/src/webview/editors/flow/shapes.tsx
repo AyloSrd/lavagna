@@ -1,5 +1,6 @@
 import React from 'react';
 import type { MermaidShape } from '../../format/mermaid';
+import { POLYGONS, polygonPoints } from './outline';
 
 // Each mermaid shape as SVG in a 0 0 100 100 viewBox, stretched over the node
 // box (`preserveAspectRatio: none` + non-scaling-stroke), so the geometry
@@ -15,7 +16,7 @@ interface ShapeGeometry {
 }
 
 const ns = { vectorEffect: 'non-scaling-stroke' } as const;
-const poly = (points: string) => <polygon points={points} {...ns} />;
+const poly = (shape: keyof typeof POLYGONS) => <polygon points={polygonPoints(POLYGONS[shape])} {...ns} />;
 
 export const SHAPE_GEOMETRY: Record<MermaidShape, ShapeGeometry> = {
   square: { render: <rect x={0} y={0} width={100} height={100} rx={3} {...ns} />, padX: 14, minHeight: 40 },
@@ -50,13 +51,13 @@ export const SHAPE_GEOMETRY: Record<MermaidShape, ShapeGeometry> = {
     ),
     padX: 28, minHeight: 60,
   },
-  odd: { render: poly('0,0 90,0 100,50 90,100 0,100'), padX: 18, minHeight: 40 },
-  diamond: { render: poly('50,0 100,50 50,100 0,50'), padX: 30, minHeight: 64 },
-  hexagon: { render: poly('20,0 80,0 100,50 80,100 20,100 0,50'), padX: 26, minHeight: 48 },
-  lean_right: { render: poly('18,0 100,0 82,100 0,100'), padX: 22, minHeight: 40 },
-  lean_left: { render: poly('0,0 82,0 100,100 18,100'), padX: 22, minHeight: 40 },
-  trapezoid: { render: poly('18,0 82,0 100,100 0,100'), padX: 24, minHeight: 42 },
-  inv_trapezoid: { render: poly('0,0 100,0 82,100 18,100'), padX: 24, minHeight: 42 },
+  odd: { render: poly('odd'), padX: 18, minHeight: 40 },
+  diamond: { render: poly('diamond'), padX: 30, minHeight: 64 },
+  hexagon: { render: poly('hexagon'), padX: 26, minHeight: 48 },
+  lean_right: { render: poly('lean_right'), padX: 22, minHeight: 40 },
+  lean_left: { render: poly('lean_left'), padX: 22, minHeight: 40 },
+  trapezoid: { render: poly('trapezoid'), padX: 24, minHeight: 42 },
+  inv_trapezoid: { render: poly('inv_trapezoid'), padX: 24, minHeight: 42 },
 };
 
 /** Palette order: the everyday shapes first. */

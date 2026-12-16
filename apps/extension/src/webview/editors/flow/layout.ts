@@ -24,7 +24,7 @@ const RETRY_MAX_EDGES = 300;
 
 const RANKDIR: Record<FlowDirection, 'TB' | 'BT' | 'LR' | 'RL'> = { TD: 'TB', TB: 'TB', BT: 'BT', LR: 'LR', RL: 'RL' };
 
-type Point = { x: number; y: number };
+export type Point = { x: number; y: number };
 type Graph = ReturnType<typeof layout>;
 
 function layout(data: FlowData, sizeOf: SizeOf, direction: FlowDirection, reverseEdges: boolean) {
@@ -36,7 +36,8 @@ function layout(data: FlowData, sizeOf: SizeOf, direction: FlowDirection, revers
   }
   const edges = data.edges.filter((e) => g.hasNode(e.source) && g.hasNode(e.target));
   for (const e of reverseEdges ? [...edges].reverse() : edges) {
-    const label = e.label ? { width: e.label.length * LABEL_CHAR_W + 16, height: LABEL_H } : {};
+    // Room for the label, centred on the edge (as Mermaid places it), so a route runs through its pill.
+    const label = e.label ? { width: e.label.length * LABEL_CHAR_W + 16, height: LABEL_H, labelpos: 'c' } : {};
     g.setEdge(e.source, e.target, label, e.id);
   }
   dagre.layout(g);
@@ -74,9 +75,34 @@ function crossings(g: Graph, data: FlowData, direction: FlowDirection): number {
   return count;
 }
 
+/**
+ * dagre's path for one edge, kept only for an edge the plain node-to-node
+ * router would draw badly: one pointing back against the direction, or one
+ * spanning more than one rank. It is view state, like positions, and holds
+ * while both ends stay where Tidy put them (see `edgePath.ts`).
+ */
+export interface EdgeRoute {
+  /** Waypoints from source to target, the two border points included. */
+  points: Point[];
+  /** Where dagre left room for the label, for an edge that has one. */
+  label?: Point;
+  /** Each end's id and top-left corner when it was laid out. */
+  source: { id: string; x: number; y: number };
+  target: { id: string; x: number; y: number };
+}
+
 export function tidy(data: FlowData, sizeOf: SizeOf, direction: FlowDirection = data.direction): FlowData {
+  return tidyWithRoutes(data, sizeOf, direction).data;
+}
+
+/** `tidy`, plus dagre's route for every edge that needs one, by edge id. */
+export function tidyWithRoutes(
+  data: FlowData,
+  sizeOf: SizeOf,
+  direction: FlowDirection = data.direction,
+): { data: FlowData; routes: Map<string, EdgeRoute> } {
   if (!data.nodes.length) {
-    return { ...data, direction };
+    return { data: { ...data, direction }, routes: new Map() };
   }
   let best = layout(data, sizeOf, direction, false);
   if (data.edges.length > 1 && data.edges.length <= RETRY_MAX_EDGES) {
@@ -88,7 +114,7 @@ export function tidy(data: FlowData, sizeOf: SizeOf, direction: FlowDirection = 
       }
     }
   }
-  return {
+  const laid: FlowData = {
     ...data,
     direction,
     nodes: data.nodes.map((n) => {
@@ -97,4 +123,46 @@ export function tidy(data: FlowData, sizeOf: SizeOf, direction: FlowDirection = 
       return { ...n, x: Math.round(x - width / 2), y: Math.round(y - height / 2) };
     }),
   };
+  return { data: laid, routes: routesFor(best, laid, direction) };
+}
+
+/** dagre's route for each edge that is not a plain step to the next rank. */
+function routesFor(g: Graph, laid: FlowData, direction: FlowDirection): Map<string, EdgeRoute> {
+  const horizontal = direction === 'LR' || direction === 'RL';
+  const forward = direction === 'BT' || direction === 'RL' ? -1 : 1;
+  // Progress along the flow of a node's centre; dagre centres every rank on one line.
+  const along = (id: string) => forward * (horizontal ? g.node(id).x : g.node(id).y);
+  // Rank of each node: walk the nodes in flow order, starting a new rank at each gap over 1px.
+  const ranks = new Map<string, number>();
+  let row = -1;
+  let prev = -Infinity;
+  for (const [id, v] of laid.nodes.map((n) => [n.id, along(n.id)] as const).sort((a, b) => a[1] - b[1])) {
+    if (v - prev > 1) {
+      row++;
+      prev = v;
+    }
+    ranks.set(id, row);
+  }
+  const rank = (id: string) => ranks.get(id)!;
+  const corner = new Map(laid.nodes.map((n) => [n.id, { x: n.x, y: n.y }]));
+
+  const routes = new Map<string, EdgeRoute>();
+  for (const e of laid.edges) {
+    if (e.source === e.target || !g.hasNode(e.source) || !g.hasNode(e.target)) {
+      continue;
+    }
+    if (rank(e.target) - rank(e.source) === 1) {
+      continue; // a step to the next rank: the plain router draws it well
+    }
+    // dagre gives every edge its points (a reversed one across a single rank
+    // included), and a labelled edge the centre of the room it left for the label.
+    const label = g.edge(e.source, e.target, e.id) as { points: Point[]; x: number; y: number };
+    routes.set(e.id, {
+      points: label.points.map((p) => ({ x: p.x, y: p.y })),
+      ...(e.label ? { label: { x: label.x, y: label.y } } : {}),
+      source: { id: e.source, ...corner.get(e.source)! },
+      target: { id: e.target, ...corner.get(e.target)! },
+    });
+  }
+  return routes;
 }
