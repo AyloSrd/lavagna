@@ -7,6 +7,7 @@ import {
   ReactFlowProvider,
   applyEdgeChanges,
   applyNodeChanges,
+  getViewportForBounds,
   useNodesInitialized,
   useReactFlow,
   useViewport,
@@ -32,7 +33,8 @@ import { FlowActions, FlowActionsContext } from './flow/actions';
 import { FlowEdgeView, FlowRFEdge } from './flow/FlowEdgeView';
 import { FLOW_CSS } from './flow/flowCss';
 import { FlowNodeView, FlowRFNode } from './flow/FlowNodeView';
-import { tidy } from './flow/layout';
+import { routeHolds } from './flow/edgePath';
+import { tidyWithRoutes, type EdgeRoute } from './flow/layout';
 import * as model from './flow/model';
 import { Palette, SHAPE_DRAG_TYPE } from './flow/Palette';
 import { SHAPE_GEOMETRY } from './flow/shapes';
@@ -46,7 +48,7 @@ import { ReadOnlyFallback } from './ReadOnlyFallback';
 
 const NODE_TYPES = { shape: FlowNodeView };
 const EDGE_TYPES = { flow: FlowEdgeView };
-const FIT = { padding: 0.2, maxZoom: 1 };
+const FIT = { padding: 0.2, minZoom: 0.2, maxZoom: 1 };
 
 const SHORTCUTS = [
   { action: 'Add a step', keys: ['double-click'] },
@@ -67,11 +69,17 @@ const SHORTCUTS = [
 
 interface Editing { id: string; isNew: boolean; }
 
+/**
+ * React Flow nodes and edges for `data`. `routes` comes from a fresh Tidy and
+ * replaces every edge's route; without it each edge keeps the route it had
+ * (FlowEdgeView drops it on its own once an end has moved).
+ */
 function toRF(
   data: FlowData,
   prevNodes: FlowRFNode[],
   prevEdges: FlowRFEdge[],
   select?: { nodes?: string[]; edges?: string[] },
+  routes?: Map<string, EdgeRoute>,
 ): { nodes: FlowRFNode[]; edges: FlowRFEdge[] } {
   const oldNode = new Map(prevNodes.map((n) => [n.id, n]));
   const oldEdge = new Map(prevEdges.map((e) => [e.id, e]));
@@ -91,7 +99,7 @@ function toRF(
       source: e.source,
       target: e.target,
       label: e.label,
-      data: { stroke: e.stroke, arrow: e.arrow },
+      data: { stroke: e.stroke, arrow: e.arrow, route: routes ? routes.get(e.id) : oldEdge.get(e.id)?.data?.route },
       selected: select ? !!select.edges?.includes(e.id) : oldEdge.get(e.id)?.selected ?? false,
     })),
   };
@@ -156,17 +164,20 @@ function FlowWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
   }
   const [fallback, setFallback] = useState(initialParse.current === null);
   const [direction, setDirection] = useState<FlowDirection>(() => initialParse.current?.direction ?? 'TD');
-  const [nodes, setNodes] = useState<FlowRFNode[]>(() => {
+  // First layout, with sizes estimated from the labels; redone once measured.
+  const initialLayout = useRef<{ nodes: FlowRFNode[]; edges: FlowRFEdge[] } | null>(null);
+  if (initialLayout.current === null) {
     const parsed = initialParse.current;
-    if (!parsed) {
-      return [];
+    if (parsed) {
+      const estimate = toRF(parsed, [], []).nodes;
+      const laid = tidyWithRoutes(parsed, (id) => sizeOfNode(estimate.find((n) => n.id === id)));
+      initialLayout.current = toRF(laid.data, [], [], undefined, laid.routes);
+    } else {
+      initialLayout.current = { nodes: [], edges: [] };
     }
-    const estimate = toRF(parsed, [], []).nodes;
-    return toRF(tidy(parsed, (id) => sizeOfNode(estimate.find((n) => n.id === id))), [], []).nodes;
-  });
-  const [edges, setEdges] = useState<FlowRFEdge[]>(() =>
-    initialParse.current ? toRF(initialParse.current, [], []).edges : [],
-  );
+  }
+  const [nodes, setNodes] = useState<FlowRFNode[]>(() => initialLayout.current!.nodes);
+  const [edges, setEdges] = useState<FlowRFEdge[]>(() => initialLayout.current!.edges);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [editingEdgeId, setEditingEdgeId] = useState<string | null>(null);
   const [showCode, setShowCode] = useState(() => window.innerWidth > 900);
@@ -193,10 +204,10 @@ function FlowWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
 
   const markTouched = () => { touched.current = true; };
 
-  /** Replace the graph with `next`; `select` replaces the selection too. */
-  const apply = useCallback((next: FlowData, select?: { nodes?: string[]; edges?: string[] }) => {
+  /** Replace the graph with `next`; `select` replaces the selection too, `routes` (from Tidy) every route. */
+  const apply = useCallback((next: FlowData, select?: { nodes?: string[]; edges?: string[] }, routes?: Map<string, EdgeRoute>) => {
     touched.current = true;
-    const out = toRF(next, nodesRef.current, edgesRef.current, select);
+    const out = toRF(next, nodesRef.current, edgesRef.current, select, routes);
     nodesRef.current = out.nodes;
     edgesRef.current = out.edges;
     directionRef.current = next.direction;
@@ -205,8 +216,33 @@ function FlowWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
     setDirection(next.direction);
   }, []);
 
+  /** Fit the board on screen: its nodes, and the routes Tidy drew round them. */
   const fitSoon = useCallback(() => {
-    requestAnimationFrame(() => { void rf.fitView({ ...FIT, duration: 200 }); });
+    requestAnimationFrame(() => {
+      const stage = document.querySelector('.lv-flow .react-flow')?.getBoundingClientRect();
+      const all = rf.getNodes();
+      if (!stage || !all.length) {
+        void rf.fitView({ ...FIT, duration: 200 });
+        return;
+      }
+      const b = rf.getNodesBounds(all);
+      let [x0, y0, x1, y1] = [b.x, b.y, b.x + b.width, b.y + b.height];
+      const byId = new Map(all.map((n) => [n.id, n]));
+      const rect = (n: FlowRFNode) => ({ x: n.position.x, y: n.position.y, ...sizeOfNode(n) });
+      for (const e of rf.getEdges()) {
+        const r = e.data?.route;
+        const s = byId.get(e.source);
+        const t = byId.get(e.target);
+        if (!r || !s || !t || !routeHolds(r, e.source, e.target, rect(s), rect(t))) {
+          continue;
+        }
+        for (const p of [...r.points, ...(r.label ? [r.label] : [])]) {
+          [x0, y0, x1, y1] = [Math.min(x0, p.x), Math.min(y0, p.y), Math.max(x1, p.x), Math.max(y1, p.y)];
+        }
+      }
+      const view = getViewportForBounds({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, stage.width, stage.height, FIT.minZoom, FIT.maxZoom, FIT.padding);
+      void rf.setViewport(view, { duration: 200 });
+    });
   }, [rf]);
 
   /** Pan (never zoom) so a node just added is on screen. */
@@ -251,9 +287,11 @@ function FlowWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
     // New nodes from outside: lay out at once with estimated sizes, as on
     // open, rather than showing the parser's rough slots until measured.
     const est = toRF(parsed, nodesRef.current, edgesRef.current);
-    const out = needsLayout.current
-      ? toRF(tidy(parsed, (id) => sizeOfNode(est.nodes.find((n) => n.id === id))), nodesRef.current, edgesRef.current)
-      : est;
+    let out = est;
+    if (needsLayout.current) {
+      const laid = tidyWithRoutes(parsed, (id) => sizeOfNode(est.nodes.find((n) => n.id === id)));
+      out = toRF(laid.data, nodesRef.current, edgesRef.current, undefined, laid.routes);
+    }
     setNodes(out.nodes);
     setEdges(out.edges);
     setDirection(parsed.direction);
@@ -267,9 +305,12 @@ function FlowWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
       return;
     }
     needsLayout.current = false;
-    const laid = toRF(tidy(data(), sizeOf), nodesRef.current, edgesRef.current);
+    const tidied = tidyWithRoutes(data(), sizeOf);
+    const laid = toRF(tidied.data, nodesRef.current, edgesRef.current, undefined, tidied.routes);
     nodesRef.current = laid.nodes;
+    edgesRef.current = laid.edges;
     setNodes(laid.nodes);
+    setEdges(laid.edges);
     fitSoon();
   }, [nodesInitialized, data, sizeOf, fitSoon]);
 
@@ -398,7 +439,8 @@ function FlowWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
   }), [direction, editing, editingEdgeId, sole.node, data, apply, addNext]);
 
   const relayout = useCallback((dir: FlowDirection) => {
-    apply(tidy(data(), sizeOf, dir));
+    const laid = tidyWithRoutes(data(), sizeOf, dir);
+    apply(laid.data, undefined, laid.routes);
     fitSoon();
   }, [apply, data, sizeOf, fitSoon]);
 
@@ -628,7 +670,7 @@ function FlowWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
               elevateEdgesOnSelect
               fitView
               fitViewOptions={FIT}
-              minZoom={0.2}
+              minZoom={FIT.minZoom}
               maxZoom={2.5}
               proOptions={{ hideAttribution: true }}
             >

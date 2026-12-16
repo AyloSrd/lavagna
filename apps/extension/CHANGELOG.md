@@ -1,5 +1,19 @@
 # Change Log
 
+## Unreleased
+
+### Changed
+
+- **Tidy routes edges around the diagram the way Mermaid does.** An edge that
+  points back up the flow, or skips a rank, follows the path dagre planned
+  around the other nodes instead of cutting through them and their labels.
+  Move one of its nodes and only that node's edges go back to the direct
+  line; the rest keep their routes until the next Tidy. Routes are view
+  state, nothing is written to the Markdown.
+- Routed edges end on the shape drawn (a diamond's side, an ellipse), and
+  fitting the view keeps a route that swings past the outermost node on
+  screen.
+
 ## 0.6.5
 
 ### Changed
