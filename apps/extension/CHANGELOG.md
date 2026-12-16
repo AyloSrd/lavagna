@@ -28,6 +28,9 @@
 - **ER diagrams lay out top to bottom**, as the Mermaid preview draws them
   (they ran left to right), and relationships get the same routes, with the
   crow's-foot marks along the route's ends.
+- **ER attribute comments show in the editor**, after the keys as the Mermaid
+  preview shows them, and are editable in place. A row without a comment
+  offers *Add comment* on hover; clearing a comment removes it.
 - Marketplace keywords for specs, docs, planning and prompt writing.
 - README: opens with a clip of creating a board, and shows sketching in plain
   markdown, then handing the board to your assistant.

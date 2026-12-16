@@ -216,6 +216,29 @@ export function toIdent(text: string, fallback: string, kind: 'name' | 'word' = 
   return valid.test(out) && !UNSUPPORTED.test(out) && !/^(PK|FK|UK)$/.test(out) ? out : fallback;
 }
 
+/**
+ * `attr` with `patch` applied the way the editor edits it: type and name kept
+ * to identifiers (else unchanged), and a comment cleaned to what the fence can
+ * hold; a comment that cleans to nothing is removed.
+ */
+export function patchAttribute(attr: ErAttribute, patch: Partial<ErAttribute>): ErAttribute {
+  const next: ErAttribute = {
+    ...attr,
+    ...patch,
+    type: patch.type !== undefined ? toIdent(patch.type, attr.type, 'word') : attr.type,
+    name: patch.name !== undefined ? toIdent(patch.name, attr.name, 'word') : attr.name,
+  };
+  if ('comment' in patch) {
+    const comment = clean(patch.comment ?? '');
+    if (comment) {
+      next.comment = comment;
+    } else {
+      delete next.comment;
+    }
+  }
+  return next;
+}
+
 /** `base`, or `base_2`, `base_3`… — the first not already an entity. */
 export function uniqueEntityName(data: ErData, base: string): string {
   const used = new Set(data.entities.map((e) => e.name));
