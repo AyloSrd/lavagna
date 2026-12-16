@@ -5,8 +5,9 @@ import { IconButton } from '../../ui/controls';
 import { InlineInput } from '../flow/InlineInput';
 
 // An entity: its name as the header (the drag handle; double-click to
-// rename), one row per attribute — type · name · PK/FK/UK — and "+" handles
-// on hover to drag a relationship to another entity.
+// rename), one row per attribute — type · name · PK/FK/UK · comment — and "+"
+// handles on hover to drag a relationship to another entity. A row with no
+// comment shows a button on hover to add one; clearing a comment removes it.
 
 export type ErRFNode = Node<{ attributes: ErAttribute[] }, 'entity'>;
 
@@ -38,8 +39,11 @@ const press = (fn: () => void) => ({
 });
 
 /** A text field that keeps its draft local and commits on blur or Enter; Escape reverts. */
-function Field({ value, label, className, onCommit }: {
-  value: string; label: string; className?: string; onCommit(text: string): void;
+function Field({ value, label, className, placeholder, autoFocus, onCommit, onDone }: {
+  value: string; label: string; className?: string; placeholder?: string; autoFocus?: boolean;
+  onCommit(text: string): void;
+  /** After every blur, committed or not. */
+  onDone?(): void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const cancelled = useRef(false);
@@ -50,8 +54,10 @@ function Field({ value, label, className, onCommit }: {
       aria-label={label}
       title={label}
       value={text}
+      placeholder={placeholder}
+      autoFocus={autoFocus}
       spellCheck={false}
-      style={{ width: `${Math.max(text.length, 3) + 1}ch` }}
+      style={{ width: `${Math.max(text.length || (placeholder?.length ?? 0), 3) + 1}ch` }}
       onFocus={() => setDraft(value)}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
@@ -60,6 +66,7 @@ function Field({ value, label, className, onCommit }: {
         }
         cancelled.current = false;
         setDraft(null);
+        onDone?.();
       }}
       onKeyDown={(e) => {
         e.stopPropagation();
@@ -76,6 +83,8 @@ function Field({ value, label, className, onCommit }: {
 export function EntityNode({ id, data, selected }: NodeProps<ErRFNode>) {
   const a = useContext(ErActionsContext);
   const editing = a.editingName === id;
+  /** The row whose new comment is being typed. */
+  const [commenting, setCommenting] = useState<number | null>(null);
   const toggle = (i: number, attr: ErAttribute, key: ErKey) =>
     a.setAttr(id, i, { keys: attr.keys.includes(key) ? attr.keys.filter((k) => k !== key) : [...attr.keys, key] });
 
@@ -95,7 +104,7 @@ export function EntityNode({ id, data, selected }: NodeProps<ErRFNode>) {
         <IconButton icon="trash" label="Delete entity" danger onPress={() => a.removeEntity(id)} />
       </div>
       {data.attributes.map((attr, i) => (
-        <div className="lv-er-row" key={i} title={attr.comment}>
+        <div className="lv-er-row" key={i}>
           <Field value={attr.type} label="Type" className="lv-er-type" onCommit={(t) => a.setAttr(id, i, { type: t })} />
           <Field value={attr.name} label="Attribute name" onCommit={(t) => a.setAttr(id, i, { name: t })} />
           <span className="lv-spacer" />
@@ -111,6 +120,19 @@ export function EntityNode({ id, data, selected }: NodeProps<ErRFNode>) {
               {k}
             </button>
           ))}
+          {attr.comment !== undefined || commenting === i
+            ? (
+              <Field
+                value={attr.comment ?? ''}
+                label="Comment"
+                className="lv-er-comment"
+                placeholder="comment"
+                autoFocus={commenting === i}
+                onCommit={(t) => a.setAttr(id, i, { comment: t })}
+                onDone={() => setCommenting(null)}
+              />
+            )
+            : <IconButton icon="note" label="Add comment" onPress={() => setCommenting(i)} />}
           <IconButton icon="close" label="Remove attribute" onPress={() => a.removeAttr(id, i)} />
         </div>
       ))}

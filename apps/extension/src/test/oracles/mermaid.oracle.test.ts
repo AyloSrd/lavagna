@@ -12,7 +12,7 @@ import fc from 'fast-check';
 import { differs, pass, oracleProperty, type Observation } from '@tanstack/oracles';
 import { expect, test } from 'vitest';
 import { EDGE_STYLES, toMermaid, tryFromMermaid, type FlowData, type MermaidShape } from '../../webview/format/mermaid';
-import { isErDiagram, mermaidEditorFor, parseEr, toEr, type ErData } from '../../webview/format/er';
+import { isErDiagram, mermaidEditorFor, parseEr, patchAttribute, toEr, toIdent, type ErAttribute, type ErData } from '../../webview/format/er';
 type Val<A> = A extends fc.Arbitrary<infer T> ? T : never;
 const plain = (v: unknown) => JSON.parse(JSON.stringify(v ?? null));
 const run = (f: () => unknown) => { try { const v = f(); return v === undefined ? 'undefined' : plain(v); } catch (e) { return `threw ${e}`; } }; // a throw is an observation
@@ -135,6 +135,60 @@ oracleProperty({
     observe('stable', run(() => [toEr(parsed) === toEr(parseEr(toEr(parsed))!)]));
   },
   check: (_p, o, want) => differs('parsed', 'round trip', at(o, 'parsed'), want) ?? differs('padded', 'layout noise', at(o, 'padded'), want) ?? differs('commented', 'comment is read-only', at(o, 'commented'), null) ?? differs('stable', 'fixed point', at(o, 'stable'), [true]) ?? differs('header', 'blank is empty; another header is read-only', at(o, 'header'), [{ entities: [], relationships: [] }, null, null]) ?? differs('bad', 'unsupported line', at(o, 'bad'), null) ?? differs('tail', 'bad or open block', at(o, 'tail'), null) ?? differs('extra', 'empty block', at(o, 'extra'), { ...want, entities: [...want.entities, { name: 'Zz__q', attributes: [] }] }) ?? pass,
+});
+// Law 3b. Editing an attribute's comment in the visual editor (patchAttribute).
+//  E1 a patched comment becomes clean(text), the same cleaning the fence applies; one that cleans
+//     to nothing is removed. Type, name and the other fields are kept; keys are replaced if given.
+//  E2 a patch without a comment keeps the comment as it was, or none.
+//  E3 the edited comment reads back the same from the fence (toEr, then parseEr).
+//  E4 a type or name patch goes through toIdent(text, old, 'word'), as the editor's fields always did.
+const blankish = pick(['', '   ', '\t', '"', '""', ' " ']);
+oracleProperty({
+  id: 'er attribute edit',
+  law: { statement: 'E1-E4 above the property', authority: 'patchAttribute in er.ts', limits: 'toIdent itself is covered by the ER tests' },
+  owns: ['src/webview/format/er.ts#patchAttribute'],
+  histories: {
+    arbitrary: fc.record({
+      a: attr,
+      comment: fc.option(fc.oneof(awkward, blankish), { nil: undefined }),
+      keys: fc.option(fc.shuffledSubarray([...KEYS]), { nil: undefined }),
+      type: fc.option(fc.oneof(word, awkward), { nil: undefined }),
+      name: fc.option(fc.oneof(word, awkward), { nil: undefined }),
+    }),
+    runs: 300,
+    fixedSeeds: [1, 2],
+  },
+  model: ({ a, comment, keys, type, name }) => {
+    const want: Record<string, unknown> = {
+      type: type === undefined ? a.type : toIdent(type, a.type, 'word'),
+      name: name === undefined ? a.name : toIdent(name, a.name, 'word'),
+      keys: keys ?? a.keys,
+    };
+    const c = comment === undefined ? a.comment : clean(comment);
+    if (comment === undefined ? c !== undefined : c) {want.comment = c;}
+    return plain(want);
+  },
+  driver: ({ a, comment, keys, type, name }, observe) => {
+    const patch: Partial<ErAttribute> = {
+      ...(comment !== undefined ? { comment } : {}),
+      ...(keys ? { keys: [...keys] } : {}),
+      ...(type !== undefined ? { type } : {}),
+      ...(name !== undefined ? { name } : {}),
+    };
+    const edited = run(() => patchAttribute(a, patch));
+    observe('edited', edited);
+    observe('hasCommentKey', run(() => 'comment' in patchAttribute(a, patch)));
+    if (comment !== undefined) {
+      observe('fence', run(() => parseEr(toEr({ entities: [{ name: 'E', attributes: [patchAttribute(a, patch)] }], relationships: [] }))!.entities[0]!.attributes[0]!.comment ?? null));
+    }
+  },
+  check: ({ a, comment }, o, want) => {
+    const w = want as { comment?: string };
+    return differs('edited', comment === undefined ? 'E2/E4' : 'E1/E4', at(o, 'edited'), want) ??
+      differs('hasCommentKey', comment === undefined ? 'E2' : 'E1', at(o, 'hasCommentKey'), comment === undefined ? a.comment !== undefined || 'comment' in a : w.comment !== undefined) ??
+      (comment !== undefined ? differs('fence', 'E3', at(o, 'fence'), w.comment ?? null) : undefined) ??
+      pass;
+  },
 });
 // Law 4.
 const dline = pick(['', '  ', '%% c', '%%{init: {}}%%', 'erDiagram', ' erDiagram x', 'erDiagramX', 'sequenceDiagram', 'SEQUENCEDIAGRAM', 'sequenceDiagramX', 'flowchart TD', 'graph LR', 'foo', 'ErDiagram']);

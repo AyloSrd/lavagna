@@ -25,6 +25,7 @@ import {
   ErEntity,
   ErRelationship,
   parseEr,
+  patchAttribute,
   removeEntities,
   renameEntity,
   toEr,
@@ -303,12 +304,7 @@ function ErWorkspace({ value, onChange, onGestureEnd }: EditorProps) {
       removeEntity: (name) => commit(removeEntities(erRef.current, [name])),
       setAttr: (name, index, patch) => patchEntity(name, (e) => ({
         ...e,
-        attributes: e.attributes.map((x, i) => (i !== index ? x : {
-          ...x,
-          ...patch,
-          type: patch.type !== undefined ? toIdent(patch.type, x.type, 'word') : x.type,
-          name: patch.name !== undefined ? toIdent(patch.name, x.name, 'word') : x.name,
-        })),
+        attributes: e.attributes.map((x, i) => (i !== index ? x : patchAttribute(x, patch))),
       })),
       addAttr: (name) => patchEntity(name, (e) => ({
         ...e,
@@ -499,6 +495,7 @@ const ER_CSS = `
 .lv-er-field:hover { border-color: color-mix(in srgb, var(--vscode-foreground) 25%, transparent); }
 .lv-er-field:focus { border-color: var(--vscode-focusBorder); background: var(--vscode-input-background); }
 .lv-er-type { color: var(--vscode-descriptionForeground); }
+.lv-er-comment { color: var(--vscode-descriptionForeground); margin-left: 4px; }
 .lv-er-key {
   font: 600 9.5px/1 var(--vscode-editor-font-family, monospace); padding: 3px; border: 0; border-radius: 3px;
   background: transparent; color: var(--vscode-descriptionForeground); opacity: 0.4; cursor: pointer;

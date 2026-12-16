@@ -1,24 +1,5 @@
 # Change Log
 
-## Unreleased
-
-### Changed
-
-- **Tidy routes edges around the diagram the way Mermaid does.** An edge that
-  points back up the flow, or skips a rank, follows the path dagre planned
-  around the other nodes instead of cutting through them and their labels.
-  Move one of its nodes and only that node's edges go back to the direct
-  line; the rest keep their routes until the next Tidy. Routes are view
-  state, nothing is written to the Markdown.
-- Routed edges end on the shape drawn (a diamond's side, an ellipse), and
-  fitting the view keeps a route that swings past the outermost node on
-  screen.
-- Edge labels sit on their edge, centred as Mermaid places them, instead of
-  beside it.
-- **ER diagrams lay out top to bottom**, as the Mermaid preview draws them
-  (they ran left to right), and relationships get the same routes, with the
-  crow's-foot marks along the route's ends.
-
 ## 0.6.5
 
 ### Changed
@@ -33,6 +14,23 @@
 - Tidy draws fewer crossing edges: when dagre's first drawing has crossings,
   it lays the diagram out a second time with the edges in reverse order and
   keeps whichever drawing crosses less.
+- **Tidy routes edges around the diagram the way Mermaid does.** An edge that
+  points back up the flow, or skips a rank, follows the path dagre planned
+  around the other nodes instead of cutting through them and their labels.
+  Move one of its nodes and only that node's edges go back to the direct
+  line; the rest keep their routes until the next Tidy. Routes are view
+  state, nothing is written to the Markdown.
+- Routed edges end on the shape drawn (a diamond's side, an ellipse), and
+  fitting the view keeps a route that swings past the outermost node on
+  screen.
+- Edge labels sit on their edge, centred as Mermaid places them, instead of
+  beside it.
+- **ER diagrams lay out top to bottom**, as the Mermaid preview draws them
+  (they ran left to right), and relationships get the same routes, with the
+  crow's-foot marks along the route's ends.
+- **ER attribute comments show in the editor**, after the keys as the Mermaid
+  preview shows them, and are editable in place. A row without a comment
+  offers *Add comment* on hover; clearing a comment removes it.
 - Marketplace keywords for specs, docs, planning and prompt writing.
 - README: opens with a clip of creating a board, and shows sketching in plain
   markdown, then handing the board to your assistant.
