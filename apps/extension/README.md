@@ -9,30 +9,33 @@ all keep working. Where a picture says it better — a flowchart, a data model,
 a sketch — Lavagna opens a visual editor beside the text and writes every
 change straight back into the file.
 
-![Editing a flowchart visually: the markdown updates as you go](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/flowchart.gif)
-
-## One plan, two readers
-
-You edit the diagram; your assistant reads and edits the markdown. Ask
-Copilot, Cursor or Claude Code to change the plan and the open editor follows
-along.
-
-![Copilot adds a step to the plan; the open flowchart updates live](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/copilot.gif)
-
-Lavagna has no AI of its own: you use the assistant already in your IDE, at no
-additional cost.
-
 ## Getting started
 
 1. Click the **Lavagna** icon (the spiral) in the activity bar.
 2. Click **New Board** and give it a name.
 3. Start writing. Type **`/`** to insert a block.
 
+![Open the Lavagna panel, create a board, type / to insert a flowchart](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/new-board.gif)
+
 Boards live in a `.lavagna/` folder at the root of your project, as
 `<name>.lavagna.md` files. The folder appears with your first board, and your
 other markdown files are never touched.
 
 ![The / menu](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/slash-menu.png)
+
+## One plan, two readers
+
+You edit the diagram; your assistant reads and edits the markdown.
+
+![Editing a flowchart visually: the markdown updates as you go](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/flowchart.gif)
+
+Ask Copilot, Cursor or Claude Code to change the plan and the open editor
+follows along.
+
+![Copilot adds a step to the plan; the open flowchart updates live](https://raw.githubusercontent.com/AyloSrd/lavagna/main/docs/assets/readme/copilot.gif)
+
+Lavagna has no AI of its own: you use the assistant already in your IDE, at no
+additional cost.
 
 ## Blocks
 
