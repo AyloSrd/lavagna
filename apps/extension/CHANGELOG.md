@@ -1,5 +1,19 @@
 # Change Log
 
+## 0.7.0
+
+### Added
+
+- **Copy Prompt to Publish as GitHub Artifact.** Copies a prompt that asks
+  your coding agent to publish a board as an artifact on the pull request for
+  the current branch, with its file links pointing at the code on GitHub and
+  its images attached. Right-click a board in the Lavagna panel, use the `…`
+  menu of an open board, or run it from the Command Palette. The agent shows
+  you the command and waits for your OK before publishing. Lavagna itself
+  runs no git or gh and connects to nothing: it only copies text.
+
+The agent skills are unchanged in this release.
+
 ## 0.6.5
 
 ### Changed

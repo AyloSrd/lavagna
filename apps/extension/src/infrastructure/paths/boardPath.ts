@@ -10,6 +10,17 @@ import { assertRealPathInside, ContainmentError } from './realPath';
 const BOARDS_DIR = '.lavagna';
 
 /**
+ * The path is where a board would be, but no file is there (a board deleted
+ * since the tree was drawn). Still a ContainmentError: nothing proceeds.
+ */
+export class BoardMissingError extends ContainmentError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BoardMissingError';
+  }
+}
+
+/**
  * Throws a ContainmentError unless `fsPath` is a board file the user could have
  * made with "New board": a regular file named `*.lavagna.md`, directly inside
  * `<workspaceRoot>/.lavagna/`, with no symlink anywhere on the way down from the
@@ -40,8 +51,12 @@ export async function assertBoardFile(fsPath: unknown, workspaceRoot: string): P
   let stat;
   try {
     stat = await fs.lstat(target);
-  } catch {
-    throw new ContainmentError(`${target} does not exist`);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      throw new BoardMissingError(`${target} does not exist`);
+    }
+    throw new ContainmentError(`${target} could not be read`);
   }
   if (!stat.isFile()) {
     throw new ContainmentError(`${target} is not a regular file`);

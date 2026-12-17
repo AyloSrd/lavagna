@@ -71,7 +71,10 @@ and must never be given one.
    extension's.
 
 5. Install the `.vsix` locally (*Extensions: Install from VSIX…*) in both
-   VS Code and Cursor and smoke-test a board.
+   VS Code and Cursor and smoke-test a board. Then run **Copy Prompt to
+   Publish as GitHub Artifact** on a board with a file link and an image,
+   paste the prompt into an agent on a test pull request, and check that the
+   artifact's links and images resolve in the pull request's Artifacts tab.
 6. Commit, tag, push:
 
    ```bash
