@@ -7,7 +7,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, suite, test } from 'vitest';
-import { assertBoardFile } from '../../infrastructure/paths/boardPath';
+import { assertBoardFile, BoardMissingError } from '../../infrastructure/paths/boardPath';
 import { ContainmentError } from '../../infrastructure/paths/realPath';
 
 let base: string;
@@ -84,5 +84,12 @@ suite('assertBoardFile', () => {
     await assert.rejects(assertBoardFile(path.join(ws, '.lavagna', 'gone.lavagna.md'), ws), ContainmentError);
     fs.mkdirSync(path.join(ws, '.lavagna', 'dir.lavagna.md'));
     await assert.rejects(assertBoardFile(path.join(ws, '.lavagna', 'dir.lavagna.md'), ws), ContainmentError);
+  });
+
+  test('a missing board is told apart from an unsafe one', async () => {
+    await assert.rejects(assertBoardFile(path.join(ws, '.lavagna', 'gone.lavagna.md'), ws), BoardMissingError);
+    fs.mkdirSync(path.join(ws, '.lavagna', 'dir.lavagna.md'));
+    await assert.rejects(assertBoardFile(path.join(ws, '.lavagna', 'dir.lavagna.md'), ws), (error) => !(error instanceof BoardMissingError));
+    await assert.rejects(assertBoardFile(board('notes.lavagna.md'), ws), (error) => !(error instanceof BoardMissingError));
   });
 });

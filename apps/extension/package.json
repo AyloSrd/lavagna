@@ -2,7 +2,7 @@
   "name": "lavagna",
   "displayName": "Lavagna",
   "description": "Write structured prompts and plans in markdown, with visual editors for mermaid flowcharts, trees, tables and drawings.",
-  "version": "0.6.5",
+  "version": "0.7.0",
   "publisher": "aylosrd",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -75,6 +75,11 @@
         "title": "Delete Board",
         "category": "Lavagna",
         "icon": "$(trash)"
+      },
+      {
+        "command": "lavagna.copyArtifactPrompt",
+        "title": "Copy Prompt to Publish as GitHub Artifact",
+        "category": "Lavagna"
       },
       {
         "command": "lavagna.refreshBoards",
@@ -216,6 +221,17 @@
         {
           "command": "lavagna.pasteText",
           "when": "resourceFilename =~ /\\.lavagna\\.md$/"
+        },
+        {
+          "command": "lavagna.copyArtifactPrompt",
+          "when": "resourceFilename =~ /\\.lavagna\\.md$/ && resourceScheme == file"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "lavagna.copyArtifactPrompt",
+          "group": "2_share@1",
+          "when": "resourceFilename =~ /\\.lavagna\\.md$/ && resourceScheme == file"
         }
       ],
       "editor/context": [
@@ -294,6 +310,11 @@
         {
           "command": "lavagna.deleteBoard",
           "group": "inline",
+          "when": "view == lavagna.boards && viewItem == lavagnaBoard"
+        },
+        {
+          "command": "lavagna.copyArtifactPrompt",
+          "group": "2_share@1",
           "when": "view == lavagna.boards && viewItem == lavagnaBoard"
         }
       ]

@@ -94,6 +94,26 @@ project's files and inserts links to the ones you tick.
 
 To turn the paste behaviour off, set `lavagna.pasteAsFileReference` to `false`.
 
+## Share a board on a pull request
+
+**Copy Prompt to Publish as GitHub Artifact** copies a prompt for your coding
+agent: publish this board as an artifact on the pull request for the current
+branch, with its file links pointing at the code on GitHub and its images
+attached. Right-click a board in the Lavagna panel, open the `…` menu of a
+board you're editing, or run it from the Command Palette. Paste the prompt
+into your agent's chat.
+
+- You need the GitHub CLI (`gh`), signed in, its `gh-pr-artifact` extension,
+  and Pull Request Artifacts turned on in your GitHub Feature preview. The
+  agent checks these first and tells you what's missing.
+- The agent shows you the command and asks before publishing. That is an
+  instruction in the prompt, not a lock: an agent set to run commands without
+  asking may not stop.
+- The artifact is built from the board as it's saved on disk, not from git.
+  If the board has unsaved changes, Lavagna offers to save it first.
+- Lavagna itself runs no git or gh: it only copies the prompt, which names the
+  board's path and nothing else from your project.
+
 ## Shortcuts
 
 | Action | Mac | Windows / Linux |
@@ -108,6 +128,9 @@ To turn the paste behaviour off, set `lavagna.pasteAsFileReference` to `false`.
 - Lavagna never connects to the internet and has no AI of its own: your
   editor's assistant works in boards because they're plain markdown.
 - Everything stays in your project, as files you can read, diff and commit.
+- **Copy Prompt to Publish as GitHub Artifact** only copies text; Lavagna
+  still connects to nothing. What your agent then publishes is visible on
+  GitHub to anyone who can see the pull request.
 - Deleted boards and cleaned-up images go to your system's trash.
 
 ## Good to know

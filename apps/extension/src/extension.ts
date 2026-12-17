@@ -12,6 +12,7 @@ import { BoardsTreeProvider } from './presentation/providers/BoardsTreeProvider'
 import { BlockCodeLensProvider } from './presentation/providers/BlockCodeLensProvider';
 import { BlockHoverProvider } from './presentation/providers/BlockHoverProvider';
 import { registerBoardCommands } from './presentation/commands/boardCommands';
+import { registerArtifactCommand } from './presentation/commands/artifactCommand';
 import { offerImageMigration, registerMediaCommands } from './presentation/commands/mediaCommands';
 import { registerBlockCommands } from './presentation/commands/blockCommands';
 import { registerInsertFileRef } from './presentation/commands/insertFileRef';
@@ -55,6 +56,8 @@ export function activate(context: vscode.ExtensionContext) {
     // '/' opens the block menu, Notion-style.
     vscode.languages.registerCompletionItemProvider(LAVAGNA_DOC_SELECTOR, new SlashMenuProvider(), '/'),
     ...registerBoardCommands(boards, tree),
+    // Copies a prompt for the user's agent; runs no git or gh itself.
+    registerArtifactCommand(),
     ...registerMediaCommands(media, boards),
     ...registerBlockCommands((document, block) =>
       BlockEditorPanel.open(

@@ -156,7 +156,7 @@ suite('menu `when` clauses are valid regexes', () => {
   test('every resourceFilename clause matches a board and rejects a plain .md', () => {
     assert.ok(clauses.length > 0, 'no resourceFilename clauses found — did the shape change?');
     for (const { where, command, when } of clauses) {
-      const source = /\/(.+)\/$/.exec(when.split('=~')[1].trim())?.[1];
+      const source = /^\/(.+?)\/(?=\s|$)/.exec(when.split('=~')[1].trim())?.[1];
       assert.ok(source, `${where}/${command}: no regex literal in ${when}`);
       const re = new RegExp(source);
       assert.ok(re.test('notes.lavagna.md'), `${where}/${command}: does not match a board (${when})`);
